@@ -107,7 +107,7 @@ function newToken() {
 }
 
 async function publicUser(user) {
-  return { id: user.id, name: user.name, phone: user.phone, email: user.email || null, is_manager: await isManagerPhone(user.phone), is_sale_staff: await isSaleStaffPhone(user.phone), is_owner: user.phone === MANAGER_PHONE };
+  return { id: user.id, name: user.name, phone: user.phone, email: user.email || null, address: user.address || null, is_manager: await isManagerPhone(user.phone), is_sale_staff: await isSaleStaffPhone(user.phone), is_owner: user.phone === MANAGER_PHONE };
 }
 
 // Product type, derived from the product name. The POS category field is
@@ -799,6 +799,25 @@ app.post('/api/me/email', authMiddleware, async (req, res, next) => {
       if (clash) return res.status(400).json({ error: 'email_registered' });
     }
     req.user.email = cleanEmail;
+    await store.saveUser(req.user);
+    return res.json({ user: await publicUser(req.user) });
+  } catch (err) { return next(err); }
+});
+
+// Logged-in customer saves or clears their own delivery address
+// (My Account, fix-batch-64). Empty clears it; max 500 chars. There is
+// no phone parameter — the address always belongs to the caller, so no
+// customer can set another customer's address. Placed orders keep the
+// address they were placed with; this only changes future checkouts.
+app.post('/api/me/address', authMiddleware, async (req, res, next) => {
+  try {
+    const { address } = req.body || {};
+    let cleanAddress = null;
+    if (address != null && String(address).trim() !== '') {
+      cleanAddress = String(address).trim();
+      if (cleanAddress.length > 500) return res.status(400).json({ error: 'invalid_address' });
+    }
+    req.user.address = cleanAddress;
     await store.saveUser(req.user);
     return res.json({ user: await publicUser(req.user) });
   } catch (err) { return next(err); }
