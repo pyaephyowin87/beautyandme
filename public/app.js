@@ -1839,19 +1839,19 @@ function renderAccount() {
   const u = state.user;
   body.innerHTML =
     '<div id="vipCardWrap"></div>' +
-    '<div class="checkout-card">' +
+    '<div class="checkout-card acct-card">' +
     '<div class="kv-row"><span>' + esc(t('name')) + '</span><strong>' + esc(u.name || '') + '</strong></div>' +
     '<div class="kv-row"><span>' + esc(t('phone')) + '</span><strong>' + esc(u.phone || '') + '</strong></div>' +
     '<div class="kv-row"><span>Email</span><strong>' + esc(u.email || '—') + '</strong></div>' +
     '<div class="field" style="margin-top:12px"><label>Email (' + esc(t('email_optional')) + ')</label><input id="acctEmail" type="email" value="' + esc(u.email || '') + '" placeholder="example@gmail.com"></div>' +
-    '<div class="field" style="margin-top:12px"><label>' + esc(t('address')) + '</label><textarea id="acctAddress" rows="2" placeholder="' + esc(t('address_placeholder')) + '">' + esc(u.address || '') + '</textarea></div>' +
+    '<div class="field" style="margin-top:12px"><label>' + esc(t('address')) + '</label><textarea id="acctAddress" rows="4" placeholder="' + esc(t('address_placeholder')) + '">' + esc(u.address || '') + '</textarea></div>' +
     '<div id="acctEmailMsg" class="error-text" hidden></div>' +
     '<button class="btn btn-outline" type="button" id="acctEmailBtn">' + esc(t('save')) + '</button>' +
     '<div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">' +
     '<button class="btn btn-outline" type="button" id="accountOrdersBtn">' + esc(t('my_orders')) + '</button>' +
     '<button class="btn btn-outline" type="button" id="accountLogoutBtn">' + esc(t('logout')) + '</button>' +
     '</div></div>' +
-    '<div class="checkout-card"><h3>' + esc(t('change_password')) + '</h3>' +
+    '<div class="checkout-card acct-card"><h3>' + esc(t('change_password')) + '</h3>' +
     '<div class="field"><label>' + esc(t('current_password')) + '</label><input id="pwCurrent" type="password"></div>' +
     '<div class="field"><label>' + esc(t('new_password')) + '</label><input id="pwNew" type="password"></div>' +
     '<div class="field"><label>' + esc(t('confirm_password')) + '</label><input id="pwConfirm" type="password"></div>' +
