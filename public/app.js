@@ -1795,14 +1795,14 @@ function paintVipBadge() {
   if (!btn) return;
   if (!state.user) { btn.textContent = t('login'); return; }
   btn.innerHTML = esc(state.user.name || '') +
-    (state.vip && state.vip.is_vip ? ' <span class="vip-badge">💎 VIP</span>' : '');
+    (state.vip && state.vip.is_vip ? ' <span class="vip-badge">👑 VIP</span>' : '');
 }
 function paintVipStrip() {
   const strip = $('#vipStrip');
   if (!strip) return;
   if (state.user && state.vip && state.vip.is_vip) {
     strip.hidden = false;
-    strip.innerHTML = '<span>💎</span><span style="flex:1">' + esc(t('vip_welcome_hi')) + ' <b>' + esc(state.user.name || '') + '</b> — ' + esc(t('vip_welcome_save')) + '</span><span>›</span>';
+    strip.innerHTML = '<span>👑</span><span style="flex:1">' + esc(t('vip_welcome_hi')) + ' <b>' + esc(state.user.name || '') + '</b> — ' + esc(t('vip_welcome_save')) + '</span><span>›</span>';
   } else {
     strip.hidden = true;
   }
@@ -1883,7 +1883,7 @@ async function loadVipCard() {
   const expired = !v.is_vip;
   const soon = v.is_vip && daysLeft != null && daysLeft <= 30;
   wrap.innerHTML = '<div class="vip-card">' +
-    '<div style="font-size:15px;font-weight:700">💎 ' + esc(t('vip_member')) + '</div>' +
+    '<div style="font-size:15px;font-weight:700">👑 ' + esc(t('vip_member')) + '</div>' +
     '<div style="font-size:13px;margin-top:4px">' + esc(state.user.name || '') + '</div>' +
     '<div style="font-size:12px;margin-top:8px;opacity:.92">' + esc(t('vip_valid_until')) + ': ' + esc(until) +
     (v.is_vip && daysLeft != null ? ' · ' + daysLeft + ' ' + esc(t('vip_days_left')) : '') + '</div>' +
@@ -2469,7 +2469,7 @@ async function loadMgUsers(reset) {
       (u.is_sale_staff && !u.is_owner && !u.is_manager ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale_staff')) + '</span>' : '') +
       '</div>' +
       '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + esc(t('vip_lifetime')) + ': ' + fmt(u.lifetime_total || 0) +
-      (u.is_vip ? ' · 💎 ' + esc(t('vip_member')) + (u.vip_code ? ' · ' + esc(t('vip_code')) + ' ' + esc(u.vip_code) : '') + (u.vip_until ? ' — ' + esc(t('vip_valid_until')) + ' ' + esc(u.vip_until.slice(0, 10)) + ' · ' + Math.max(0, Math.ceil((Date.parse(u.vip_until) - Date.now()) / 86400000)) + ' ' + esc(t('vip_days_left')) : '') : '') + (u.vip_birthday ? ' · 🎂 ' + esc(t('vip_birthday')) + ' ' + esc(u.vip_birthday.slice(0, 10)) : '') + '</div>' +
+      (u.is_vip ? ' · 👑 ' + esc(t('vip_member')) + (u.vip_code ? ' · ' + esc(t('vip_code')) + ' ' + esc(u.vip_code) : '') + (u.vip_until ? ' — ' + esc(t('vip_valid_until')) + ' ' + esc(u.vip_until.slice(0, 10)) + ' · ' + Math.max(0, Math.ceil((Date.parse(u.vip_until) - Date.now()) / 86400000)) + ' ' + esc(t('vip_days_left')) : '') : '') + (u.vip_birthday ? ' · 🎂 ' + esc(t('vip_birthday')) + ' ' + esc(u.vip_birthday.slice(0, 10)) : '') + '</div>' +
       '<div class="row-flex" style="margin-top:8px;flex-wrap:wrap">' +
       '<button type="button" class="btn btn-outline btn-sm" data-vipgrant="' + esc(u.phone) + '" data-isvip="' + (u.is_vip ? '1' : '0') + '">' + esc(u.is_vip ? t('vip_revoke') : t('vip_grant')) + '</button>' +
       (u.is_vip ? '<button type="button" class="btn btn-outline btn-sm" data-vipextend="' + esc(u.phone) + '">' + esc(t('vip_extend')) + '</button>' : '') +
