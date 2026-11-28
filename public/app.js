@@ -2312,21 +2312,21 @@ async function renderManageUsers(body) {
   body.innerHTML =
     (isOwner ? '<div class="mg-card"><h3>' + esc(t('managers_title')) + '</h3><div id="mgManagersWrap"><div class="loading">' + esc(t('loading')) + '</div></div>' +
       '<div class="row-flex" style="margin-top:12px"><input id="mgAddManagerPhone" type="tel" placeholder="' + esc(t('add_manager_ph')) + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:160px">' +
-      '<button class="btn btn-primary" type="button" id="mgAddManagerBtn">' + esc(t('add')) + '</button></div>' +
+      '<button class="btn btn-primary btn-sm" type="button" id="mgAddManagerBtn">' + esc(t('add')) + '</button></div>' +
       '<div style="margin-top:6px;font-size:12px;color:var(--muted)">' + esc(t('manager_hint')) + '</div></div>' : '') +
     (isOwner ? '<div class="mg-card"><h3>' + esc(t('staff_title')) + '</h3><div id="mgStaffWrap"><div class="loading">' + esc(t('loading')) + '</div></div>' +
       '<div class="row-flex" style="margin-top:12px"><input id="mgAddStaffPhone" type="tel" placeholder="' + esc(t('add_manager_ph')) + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:160px">' +
-      '<button class="btn btn-primary" type="button" id="mgAddStaffBtn">' + esc(t('add')) + '</button></div>' +
+      '<button class="btn btn-primary btn-sm" type="button" id="mgAddStaffBtn">' + esc(t('add')) + '</button></div>' +
       '<div style="margin-top:6px;font-size:12px;color:var(--muted)">' + esc(t('staff_hint')) + '</div></div>' : '') +
     '<div class="mg-card"><div class="row-flex">' +
     '<input id="mgUserSearch" type="search" placeholder="' + esc(t('search_users')) + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:160px">' +
-    '<button class="btn btn-primary" type="button" id="mgUserSearchBtn">' + esc(t('search_btn')) + '</button>' +
+    '<button class="btn btn-primary btn-sm" type="button" id="mgUserSearchBtn">' + esc(t('search_btn')) + '</button>' +
     '</div><div class="chips" id="mgUserFilterChips" style="margin-top:10px">' +
     '<button type="button" class="chip active" data-userfilter="all">' + esc(t('filter_all')) + '</button>' +
     '<button type="button" class="chip" data-userfilter="vip">' + esc(t('filter_vip')) + '</button>' +
     '<button type="button" class="chip" data-userfilter="expiring">' + esc(t('filter_expiring')) + '</button>' +
     '</div><div id="mgUserWrap" style="margin-top:12px"></div>' +
-    '<div class="center" style="margin-top:12px"><button class="btn btn-outline" type="button" id="mgUserMoreBtn">' + esc(t('more')) + '</button></div></div>';
+    '<div class="center" style="margin-top:12px"><button class="btn btn-outline btn-sm" type="button" id="mgUserMoreBtn">' + esc(t('more')) + '</button></div></div>';
   mgUsers = { q: '', filter: 'all', offset: 0, items: [] };
   const doSearch = () => {
     mgUsers.q = $('#mgUserSearch').value.trim();
@@ -2443,21 +2443,21 @@ async function loadMgUsers(reset) {
       (u.is_sale_staff && !u.is_owner && !u.is_manager ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale_staff')) + '</span>' : '') +
       '</div>' +
       '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + esc(t('vip_lifetime')) + ': ' + fmt(u.lifetime_total || 0) +
-      (u.is_vip ? ' · 💎 ' + esc(t('vip_member')) + (u.vip_code ? ' · ' + esc(t('vip_code')) + ' ' + esc(u.vip_code) : '') + (u.vip_until ? ' — ' + esc(t('vip_valid_until')) + ' ' + esc(u.vip_until.slice(0, 10)) + ' · ' + Math.max(0, Math.ceil((Date.parse(u.vip_until) - Date.now()) / 86400000)) + ' ' + esc(t('vip_days_left')) : '') : '') + '</div>' +
+      (u.is_vip ? ' · 💎 ' + esc(t('vip_member')) + (u.vip_code ? ' · ' + esc(t('vip_code')) + ' ' + esc(u.vip_code) : '') + (u.vip_until ? ' — ' + esc(t('vip_valid_until')) + ' ' + esc(u.vip_until.slice(0, 10)) + ' · ' + Math.max(0, Math.ceil((Date.parse(u.vip_until) - Date.now()) / 86400000)) + ' ' + esc(t('vip_days_left')) : '') : '') + (u.vip_birthday ? ' · 🎂 ' + esc(t('vip_birthday')) + ' ' + esc(u.vip_birthday.slice(0, 10)) : '') + '</div>' +
       '<div class="row-flex" style="margin-top:8px;flex-wrap:wrap">' +
-      '<button type="button" class="btn btn-outline" data-vipgrant="' + esc(u.phone) + '" data-isvip="' + (u.is_vip ? '1' : '0') + '">' + esc(u.is_vip ? t('vip_revoke') : t('vip_grant')) + '</button>' +
-      (u.is_vip ? '<button type="button" class="btn btn-outline" data-vipextend="' + esc(u.phone) + '">' + esc(t('vip_extend')) + '</button>' : '') +
-      '<input type="date" value="' + esc(u.vip_birthday || '') + '" data-vipbday="' + esc(u.phone) + '" title="' + esc(t('vip_birthday')) + '" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
-      '<button type="button" class="btn btn-outline" data-vipbdaysave="' + esc(u.phone) + '">' + esc(t('save')) + '</button>' +
+      '<button type="button" class="btn btn-outline btn-sm" data-vipgrant="' + esc(u.phone) + '" data-isvip="' + (u.is_vip ? '1' : '0') + '">' + esc(u.is_vip ? t('vip_revoke') : t('vip_grant')) + '</button>' +
+      (u.is_vip ? '<button type="button" class="btn btn-outline btn-sm" data-vipextend="' + esc(u.phone) + '">' + esc(t('vip_extend')) + '</button>' : '') +
+      '<label class="bday-field">🎂 ' + esc(t('vip_birthday')) + ' <input type="date" value="' + esc(u.vip_birthday || '') + '" data-vipbday="' + esc(u.phone) + '"></label>' +
+      '<button type="button" class="btn btn-outline btn-sm" data-vipbdaysave="' + esc(u.phone) + '">' + esc(t('save')) + '</button>' +
       '</div>' +
       '<div class="row-flex" style="margin-top:10px;flex-wrap:wrap">' +
-      '<button type="button" class="btn btn-outline" data-mgpw="' + esc(u.phone) + '">' + esc(t('set_password')) + '</button>' +
-      (isOwner && !u.is_owner ? '<button type="button" class="btn btn-outline" data-mgmgr="' + esc(u.phone) + '" data-ismgr="' + (u.is_manager ? '1' : '0') + '">' + esc(u.is_manager ? t('remove_manager') : t('make_manager')) + '</button>' : '') +
-      (isOwner && !u.is_owner && !u.is_manager ? '<button type="button" class="btn btn-outline" data-mgstaff="' + esc(u.phone) + '" data-isstaff="' + (u.is_sale_staff ? '1' : '0') + '">' + esc(u.is_sale_staff ? t('remove_staff') : t('make_staff')) + '</button>' : '') +
+      '<button type="button" class="btn btn-outline btn-sm" data-mgpw="' + esc(u.phone) + '">' + esc(t('set_password')) + '</button>' +
+      (isOwner && !u.is_owner ? '<button type="button" class="btn btn-outline btn-sm" data-mgmgr="' + esc(u.phone) + '" data-ismgr="' + (u.is_manager ? '1' : '0') + '">' + esc(u.is_manager ? t('remove_manager') : t('make_manager')) + '</button>' : '') +
+      (isOwner && !u.is_owner && !u.is_manager ? '<button type="button" class="btn btn-outline btn-sm" data-mgstaff="' + esc(u.phone) + '" data-isstaff="' + (u.is_sale_staff ? '1' : '0') + '">' + esc(u.is_sale_staff ? t('remove_staff') : t('make_staff')) + '</button>' : '') +
       '</div>' +
       '<div data-pwform="' + esc(u.phone) + '" hidden style="margin-top:10px"><div class="row-flex">' +
       '<input type="text" placeholder="' + esc(t('new_password')) + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:140px">' +
-      '<button type="button" class="btn btn-primary" data-pwsave="' + esc(u.phone) + '">' + esc(t('save')) + '</button>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-pwsave="' + esc(u.phone) + '">' + esc(t('save')) + '</button>' +
       '</div><div style="margin-top:6px;color:var(--muted);font-size:13px">' + esc(t('pw_reset_hint')) + '</div></div>' +
       '</div>').join('');
     $$('[data-mgpw]', wrap).forEach((b) => b.addEventListener('click', () => {
