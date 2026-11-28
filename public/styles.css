@@ -291,6 +291,12 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
   width:100%; padding:11px 12px; border:1.5px solid var(--line); border-radius:var(--radius-sm); background:#fff;
 }
 .field input:focus,.field select:focus,.field textarea:focus{outline:none;border-color:var(--pink)}
+/* fix-batch-61: checkout missing-field highlight — the wrapper gets the
+   class, so the input AND its label turn red together. Placed after the
+   :focus rule so red wins even while the field is focused. */
+.field.field-error input,.field.field-error select,.field.field-error textarea{border-color:#D32F2F;background:#FDECEA}
+.field.field-error label{color:#D32F2F}
+.req{color:#D32F2F;font-weight:700}
 .tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
 .tab{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font-size:14px;font-weight:600;white-space:nowrap}

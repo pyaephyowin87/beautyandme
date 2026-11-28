@@ -126,7 +126,7 @@ const I18N = {
     rename_title: 'Brand / Category ပြင်မယ်', rename_new_name: 'နာမည် အသစ်', rename_btn: 'ပြင်မယ်', rename_done: 'ပြင်ပြီးပါပြီ',
     period_today: 'ဒီနေ့', period_week: 'ဒီအပတ်', period_month: 'ဒီလ', period_all: 'အားလုံး',
     avg_order: 'တစ်အော်ဒါ ပျမ်းမျှ', pending_orders: 'စောင့်နေတဲ့ အော်ဒါ',
-    fill_all: 'အချက်အလက် အကုန် ဖြည့်ပါ', invalid_phone: 'ဖုန်း နံပါတ် မမှန်ပါ',
+    fill_all: 'အချက်အလက် အကုန် ဖြည့်ပါ', fill_name: 'နာမည် ဖြည့်ပေးပါ', fill_phone: 'ဖုန်း နံပါတ် ဖြည့်ပေးပါ', fill_address: 'လိပ်စာ ဖြည့်ပေးပါ', invalid_phone: 'ဖုန်း နံပါတ် မမှန်ပါ',
     coupon_code: 'Coupon code', coupon_type: 'အမျိုးအစား', coupon_value: 'တန်ဖိုး',
     percent: 'ရာခိုင်နှုန်း (%)', fixed: 'သတ်မှတ် ငွေ (Ks)',
     no_coupons: 'Coupon မရှိသေးပါ', account_name: 'အကောင့်နာမည်', account_number: 'အကောင့်နံပါတ်',
@@ -306,7 +306,7 @@ const I18N = {
     rename_title: 'Rename brand / category', rename_new_name: 'New name', rename_btn: 'Rename', rename_done: 'Renamed',
     period_today: 'Today', period_week: 'This week', period_month: 'This month', period_all: 'All',
     avg_order: 'Avg per order', pending_orders: 'Pending orders',
-    fill_all: 'Please fill in all fields', invalid_phone: 'Invalid phone number',
+    fill_all: 'Please fill in all fields', fill_name: 'Please fill in your name', fill_phone: 'Please fill in your phone number', fill_address: 'Please fill in your address', invalid_phone: 'Invalid phone number',
     coupon_code: 'Coupon code', coupon_type: 'Type', coupon_value: 'Value',
     percent: 'Percent (%)', fixed: 'Fixed amount (Ks)',
     no_coupons: 'No coupons yet', account_name: 'Account name', account_number: 'Account number',
@@ -1344,9 +1344,9 @@ async function openCheckout() {
   const address = state.coForm.address || (last && last.address) || '';
   body.innerHTML =
     '<div class="checkout-card"><h3>' + esc(t('customer_info')) + '</h3>' +
-    '<div class="field"><label>' + esc(t('name')) + '</label><input id="coName" type="text" value="' + esc(name) + '"></div>' +
-    '<div class="field"><label>' + esc(t('phone')) + '</label><input id="coPhone" type="tel" value="' + esc(phone) + '" placeholder="09xxxxxxxxx"></div>' +
-    '<div class="field"><label>' + esc(t('address')) + '</label><textarea id="coAddress" rows="2">' + esc(address) + '</textarea></div>' +
+    '<div class="field"><label>' + esc(t('name')) + ' <span class="req">*</span></label><input id="coName" type="text" value="' + esc(name) + '"></div>' +
+    '<div class="field"><label>' + esc(t('phone')) + ' <span class="req">*</span></label><input id="coPhone" type="tel" value="' + esc(phone) + '" placeholder="09xxxxxxxxx"></div>' +
+    '<div class="field"><label>' + esc(t('address')) + ' <span class="req">*</span></label><textarea id="coAddress" rows="2">' + esc(address) + '</textarea></div>' +
     '</div>' +
 
     '<div class="checkout-card"><h3>' + esc(t('delivery')) + '</h3>' +
@@ -1431,7 +1431,15 @@ function wireCheckout() {
   };
   ['coName', 'coPhone', 'coAddress'].forEach((id) => {
     const el = $('#' + id);
-    if (el) el.addEventListener('input', saveForm);
+    if (el) el.addEventListener('input', () => {
+      saveForm();
+      // fix-batch-61: typing in a field clears its red highlight and the
+      // stale error line, so a fixed field never stays red.
+      const f = el.closest('.field');
+      if (f) f.classList.remove('field-error');
+      const err = $('#coError');
+      if (err) err.hidden = true;
+    });
   });
   $$('input[name="delivery"]').forEach((r) => {
     r.addEventListener('change', () => {
@@ -1481,10 +1489,28 @@ async function placeOrder() {
   const name = $('#coName').value.trim();
   const phone = $('#coPhone').value.trim();
   const address = $('#coAddress').value.trim();
-  if (!name || !phone || !address) { err.textContent = t('fill_all'); err.hidden = false; return; }
-  if (!/^0\d{7,11}$/.test(phone.replace(/[\s-]/g, ''))) { err.textContent = t('invalid_phone'); err.hidden = false; return; }
+  // fix-batch-61: name the missing field, highlight it in red, scroll to
+  // it and focus it — the customer sees at once what to fill in.
+  const showFieldError = (id, key) => {
+    const el = $('#' + id);
+    const f = el ? el.closest('.field') : null;
+    if (f) f.classList.add('field-error');
+    err.textContent = t(key);
+    err.hidden = false;
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); }
+  };
+  if (!name || !phone || !address) {
+    if (!name) showFieldError('coName', 'fill_name');
+    else if (!phone) showFieldError('coPhone', 'fill_phone');
+    else showFieldError('coAddress', 'fill_address');
+    return;
+  }
+  if (!/^0\d{7,11}$/.test(phone.replace(/[\s-]/g, ''))) { showFieldError('coPhone', 'invalid_phone'); return; }
   if (state.co.payment === 'transfer' && !state.co.screenshot) {
-    err.textContent = t('screenshot_required_err'); err.hidden = false; return;
+    err.textContent = t('screenshot_required_err'); err.hidden = false;
+    const tb = $('#transferBox');
+    if (tb) tb.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
   }
   const btn = $('#placeOrderBtn');
   btn.disabled = true;
