@@ -1883,14 +1883,18 @@ async function loadVipCard() {
   const expired = !v.is_vip;
   const soon = v.is_vip && daysLeft != null && daysLeft <= 30;
   wrap.innerHTML = '<div class="vip-card">' +
-    '<div style="font-size:15px;font-weight:700">💎 ' + esc(t('vip_member')) + '</div>' +
-    '<div style="font-size:13px;margin-top:4px">' + esc(state.user.name || '') + '</div>' +
-    '<div style="font-size:12px;margin-top:8px;opacity:.92">' + esc(t('vip_valid_until')) + ': ' + esc(until) +
+    '<span class="vip-spark" style="top:9%;right:8%;font-size:16px">✦</span>' +
+    '<span class="vip-spark" style="top:38%;right:28%;font-size:11px;animation-delay:.7s">✦</span>' +
+    '<span class="vip-spark" style="top:76%;right:9%;font-size:13px;animation-delay:1.3s">✦</span>' +
+    '<span class="vip-spark" style="top:16%;right:38%;font-size:10px;animation-delay:1.9s">✦</span>' +
+    '<div style="font-size:26px;font-weight:700;font-family:Georgia,serif">💎 ' + esc(t('vip_member')) + '</div>' +
+    '<div style="font-size:22px;margin-top:8px">' + esc(state.user.name || '') + '</div>' +
+    '<div style="font-size:18px;margin-top:12px;opacity:.92">' + esc(t('vip_valid_until')) + ': ' + esc(until) +
     (v.is_vip && daysLeft != null ? ' · ' + daysLeft + ' ' + esc(t('vip_days_left')) : '') + '</div>' +
-    (expired ? '<div style="font-size:12px;margin-top:6px;font-weight:700">' + esc(t('vip_expired')) + '</div>' : '') +
-    (soon ? '<div style="font-size:12px;margin-top:6px;font-weight:700">' + esc(t('vip_expiring_soon')) + '</div>' : '') +
-    (v.birthday_month && v.is_vip ? '<div style="font-size:12px;margin-top:6px">🎂 ' + esc(t('vip_birthday_month')) + ' +' + (v.birthday_extra_pct || 0) + '%</div>' : '') +
-    (v.is_vip && v.vip_code ? '<div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px"><span>' + esc(t('vip_code')) + ': <b>' + esc(v.vip_code) + '</b></span><button type="button" id="vipCodeCopyBtn" style="padding:4px 10px;font-size:12px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.6);border-radius:999px;color:#fff;cursor:pointer">' + esc(t('copy')) + '</button></div>' : '') +
+    (expired ? '<div style="font-size:16px;margin-top:8px;font-weight:700">' + esc(t('vip_expired')) + '</div>' : '') +
+    (soon ? '<div style="font-size:16px;margin-top:8px;font-weight:700">' + esc(t('vip_expiring_soon')) + '</div>' : '') +
+    (v.birthday_month && v.is_vip ? '<div style="font-size:16px;margin-top:8px">🎂 ' + esc(t('vip_birthday_month')) + ' +' + (v.birthday_extra_pct || 0) + '%</div>' : '') +
+    (v.is_vip && v.vip_code ? '<div style="display:flex;align-items:center;gap:12px;margin-top:16px;font-size:18px"><span>' + esc(t('vip_code')) + ': <b>' + esc(v.vip_code) + '</b></span><button type="button" id="vipCodeCopyBtn" style="padding:9px 20px;font-size:16px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.6);border-radius:999px;color:#fff;cursor:pointer">' + esc(t('copy')) + '</button></div>' : '') +
     '</div>';
   const copyBtn = $('#vipCodeCopyBtn');
   if (copyBtn && v.vip_code) copyBtn.addEventListener('click', (ev) => {
