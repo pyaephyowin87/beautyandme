@@ -60,7 +60,7 @@ const I18N = {
     checkout: 'ငွေချေမယ်', cart_empty: 'ခြင်းတောင်းထဲ ပစ္စည်း မရှိသေးပါ',
     coupon_applied: 'Coupon သုံးပြီးပါပြီ', coupon_invalid: 'Coupon မမှန်ပါ',
     checkout_title: 'ငွေချေမည်',
-    name: 'နာမည်', phone: 'ဖုန်း', address: 'လိပ်စာ',
+    name: 'နာမည်', phone: 'ဖုန်း', address: 'လိပ်စာ', address_placeholder: 'အိမ်လိပ်စာ ဖြည့်ပါ',
     customer_info: 'ဝယ်သူ အချက်အလက်', delivery: 'ပို့ဆောင်မှု', payment: 'ငွေပေးချေမှု',
     delivery_inner: 'ရန်ကုန်', delivery_outer: 'မန္တလေး',
     delivery_outside: 'ရန်ကုန် အပြင် နှင့် မန္တလေး', delivery_pickup: 'ဆိုင်မှာ လာယူမယ်',
@@ -126,7 +126,7 @@ const I18N = {
     rename_title: 'Brand / Category ပြင်မယ်', rename_new_name: 'နာမည် အသစ်', rename_btn: 'ပြင်မယ်', rename_done: 'ပြင်ပြီးပါပြီ',
     period_today: 'ဒီနေ့', period_week: 'ဒီအပတ်', period_month: 'ဒီလ', period_all: 'အားလုံး',
     avg_order: 'တစ်အော်ဒါ ပျမ်းမျှ', pending_orders: 'စောင့်နေတဲ့ အော်ဒါ',
-    fill_all: 'အချက်အလက် အကုန် ဖြည့်ပါ', fill_name: 'နာမည် ဖြည့်ပေးပါ', fill_phone: 'ဖုန်း နံပါတ် ဖြည့်ပေးပါ', fill_address: 'လိပ်စာ ဖြည့်ပေးပါ', invalid_phone: 'ဖုန်း နံပါတ် မမှန်ပါ',
+    fill_all: 'အချက်အလက် အကုန် ဖြည့်ပါ', fill_name: 'နာမည် ဖြည့်ပေးပါ', fill_phone: 'ဖုန်း နံပါတ် ဖြည့်ပေးပါ', fill_address: 'လိပ်စာ ဖြည့်ပေးပါ', invalid_phone: 'ဖုန်း နံပါတ် မမှန်ပါ', invalid_address: 'လိပ်စာ အရမ်းရှည်နေပါတယ်',
     coupon_code: 'Coupon code', coupon_type: 'အမျိုးအစား', coupon_value: 'တန်ဖိုး',
     percent: 'ရာခိုင်နှုန်း (%)', fixed: 'သတ်မှတ် ငွေ (Ks)',
     no_coupons: 'Coupon မရှိသေးပါ', account_name: 'အကောင့်နာမည်', account_number: 'အကောင့်နံပါတ်',
@@ -240,7 +240,7 @@ const I18N = {
     checkout: 'Checkout', cart_empty: 'Your cart is empty',
     coupon_applied: 'Coupon applied', coupon_invalid: 'Invalid coupon',
     checkout_title: 'Checkout',
-    name: 'Name', phone: 'Phone', address: 'Address',
+    name: 'Name', phone: 'Phone', address: 'Address', address_placeholder: 'Enter your home address',
     customer_info: 'Customer details', delivery: 'Delivery', payment: 'Payment',
     delivery_inner: 'Yangon', delivery_outer: 'Mandalay',
     delivery_outside: 'Outside Yangon & Mandalay', delivery_pickup: 'Store pickup',
@@ -306,7 +306,7 @@ const I18N = {
     rename_title: 'Rename brand / category', rename_new_name: 'New name', rename_btn: 'Rename', rename_done: 'Renamed',
     period_today: 'Today', period_week: 'This week', period_month: 'This month', period_all: 'All',
     avg_order: 'Avg per order', pending_orders: 'Pending orders',
-    fill_all: 'Please fill in all fields', fill_name: 'Please fill in your name', fill_phone: 'Please fill in your phone number', fill_address: 'Please fill in your address', invalid_phone: 'Invalid phone number',
+    fill_all: 'Please fill in all fields', fill_name: 'Please fill in your name', fill_phone: 'Please fill in your phone number', fill_address: 'Please fill in your address', invalid_phone: 'Invalid phone number', invalid_address: 'Address is too long',
     coupon_code: 'Coupon code', coupon_type: 'Type', coupon_value: 'Value',
     percent: 'Percent (%)', fixed: 'Fixed amount (Ks)',
     no_coupons: 'No coupons yet', account_name: 'Account name', account_number: 'Account number',
@@ -1341,7 +1341,7 @@ async function openCheckout() {
   const last = lastCustomer();
   const name = state.coForm.name || (state.user && state.user.name) || (last && last.name) || '';
   const phone = state.coForm.phone || (state.user && state.user.phone) || (last && last.phone) || '';
-  const address = state.coForm.address || (last && last.address) || '';
+  const address = state.coForm.address || (state.user && state.user.address) || (last && last.address) || '';
   body.innerHTML =
     '<div class="checkout-card"><h3>' + esc(t('customer_info')) + '</h3>' +
     '<div class="field"><label>' + esc(t('name')) + ' <span class="req">*</span></label><input id="coName" type="text" value="' + esc(name) + '"></div>' +
@@ -1844,6 +1844,7 @@ function renderAccount() {
     '<div class="kv-row"><span>' + esc(t('phone')) + '</span><strong>' + esc(u.phone || '') + '</strong></div>' +
     '<div class="kv-row"><span>Email</span><strong>' + esc(u.email || '—') + '</strong></div>' +
     '<div class="field" style="margin-top:12px"><label>Email (' + esc(t('email_optional')) + ')</label><input id="acctEmail" type="email" value="' + esc(u.email || '') + '" placeholder="example@gmail.com"></div>' +
+    '<div class="field" style="margin-top:12px"><label>' + esc(t('address')) + '</label><textarea id="acctAddress" rows="2" placeholder="' + esc(t('address_placeholder')) + '">' + esc(u.address || '') + '</textarea></div>' +
     '<div id="acctEmailMsg" class="error-text" hidden></div>' +
     '<button class="btn btn-outline" type="button" id="acctEmailBtn">' + esc(t('save')) + '</button>' +
     '<div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">' +
@@ -1907,19 +1908,37 @@ async function saveAccountEmail() {
   const msg = $('#acctEmailMsg');
   msg.hidden = true;
   const email = ($('#acctEmail').value || '').trim();
+  const addrEl = $('#acctAddress');
+  const address = addrEl ? (addrEl.value || '').trim() : '';
   const btn = $('#acctEmailBtn');
   btn.disabled = true;
   try {
+    // Email first (same rules as before); if it fails, the address is not
+    // saved either, so one tap has one clear outcome.
     const res = await api('/me/email', { method: 'POST', body: JSON.stringify({ email }) });
     state.user = res.user || state.user;
-    msg.hidden = false; msg.style.color = 'var(--green)'; msg.textContent = t('email_saved');
-    toast(t('email_saved'));
   } catch (e) {
     const code = e.data && e.data.error;
     msg.style.color = '';
     msg.textContent = code === 'email_registered' ? t('email_registered') : code === 'invalid_email' ? t('invalid_email') : t('error_load');
     msg.hidden = false;
-  } finally { btn.disabled = false; }
+    btn.disabled = false;
+    return;
+  }
+  try {
+    const res2 = await api('/me/address', { method: 'POST', body: JSON.stringify({ address }) });
+    state.user = res2.user || state.user;
+  } catch (e) {
+    const code = e.data && e.data.error;
+    msg.style.color = '';
+    msg.textContent = code === 'invalid_address' ? t('invalid_address') : t('error_load');
+    msg.hidden = false;
+    btn.disabled = false;
+    return;
+  }
+  msg.hidden = false; msg.style.color = 'var(--green)'; msg.textContent = t('saved');
+  toast(t('saved'));
+  btn.disabled = false;
 }
 async function changePassword() {
   const msg = $('#pwMsg');
