@@ -55,6 +55,10 @@ h1,h2,h3{margin:0}
 .btn-block{width:100%;padding:13px}
 .btn-danger{background:#C0392B}
 .btn-sm{padding:5px 10px;font-size:12px}
+/* fix-batch-59c: every button inside a Manage card is compact — Catalog,
+   Users, Managers, Orders, Coupons, VIP, Payments, Devices. One rule so no
+   Manage button is missed again. Customer-facing buttons are untouched. */
+.mg-card .btn{padding:5px 10px;font-size:12px}
 .bday-field{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border:1.5px solid var(--line);border-radius:999px;background:#fff;font-size:13px;font-weight:600;color:var(--purple);white-space:nowrap}
 .bday-field input{border:none;outline:none;background:transparent;font-size:13px;color:var(--ink);padding:2px 0;min-width:0}
 .link-btn{background:none;border:none;color:var(--purple);font-weight:600;font-size:14px;padding:4px 0}
