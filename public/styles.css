@@ -423,7 +423,11 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
   max-width:90vw; text-align:center; box-shadow:0 4px 16px rgba(0,0,0,.3);
 }
 /* VIP card (fix-batch-52): pink-purple member card on My Account. */
-.vip-card{background:linear-gradient(135deg,#D7427E,#934994);color:#fff;border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:0 4px 14px rgba(147,73,148,.35)}
+/* fix-batch-63: Royal Silk VIP card (Pyae's pick from the 3-design preview) —
+   the brand pink-purple deepened to a rich plum/royal-purple, with a soft
+   diagonal silk sheen and a warm gold glow at the top-right, plus a thin
+   gold trim. Same card, same text — only the background changes. */
+.vip-card{background:linear-gradient(115deg,transparent 32%,rgba(255,255,255,.16) 46%,rgba(255,255,255,.05) 54%,transparent 68%),radial-gradient(120% 90% at 85% 0%,rgba(255,215,128,.28),transparent 55%),linear-gradient(135deg,#5b1049 0%,#a1206e 48%,#5b2a86 100%);color:#fff;border-radius:14px;padding:16px;margin-bottom:12px;border:1px solid rgba(212,175,55,.55);box-shadow:0 6px 18px rgba(91,16,73,.45)}
 /* VIP badge + Home welcome strip (fix-batch-58): gold member touches —
    the badge sits next to the name in the header on every page, the strip
    sits above the Home hero for VIPs only and opens My Account on tap. */
