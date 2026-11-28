@@ -433,6 +433,20 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .vip-card{position:relative;overflow:hidden;background:linear-gradient(120deg,#2a0a45 0%,#6d1e6d 38%,#a92a8c 68%,#d6336c 100%);color:#fff;border-radius:22px;padding:26px;margin-bottom:12px;border:1px solid rgba(255,255,255,.4);box-shadow:0 8px 22px rgba(42,10,69,.45)}
 .vip-spark{position:absolute;color:rgba(255,255,255,.9);pointer-events:none;animation:vip-twinkle 2.6s ease-in-out infinite}
 @keyframes vip-twinkle{0%,100%{opacity:.45}50%{opacity:1}}
+/* fix-batch-65: flip card — tap the VIP card to see the benefits on the
+   back. Grid-stacked faces so the card fits the taller face (no clipping);
+   both faces are flex columns so the hint pins to the bottom. The back
+   uses the same gradient reversed, so it reads as the card's other side. */
+.vip-flip{perspective:1200px;cursor:pointer}
+.vip-flip-inner{display:grid;transition:transform .6s;transform-style:preserve-3d}
+.vip-flip.flipped .vip-flip-inner{transform:rotateY(180deg)}
+.vip-face{grid-area:1/1;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.vip-face.vip-back{transform:rotateY(180deg);background:linear-gradient(300deg,#2a0a45 0%,#6d1e6d 38%,#a92a8c 68%,#d6336c 100%)}
+.vip-front,.vip-back{display:flex;flex-direction:column}
+.vip-flip-hint{margin-top:auto;padding-top:10px;font-size:13px;opacity:.85}
+.vip-back-title{font-size:20px;font-weight:700;font-family:Georgia,serif}
+.vip-benefit{font-size:14px;line-height:1.5;margin-top:5px}
+.vip-benefit.vip-used{opacity:.6}
 /* VIP badge + Home welcome strip (fix-batch-58): gold member touches —
    the badge sits next to the name in the header on every page, the strip
    sits above the Home hero for VIPs only and opens My Account on tap. */
