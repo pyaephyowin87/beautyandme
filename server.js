@@ -921,6 +921,23 @@ function vipBirthdayThisMonth(user, nowMs) {
   const now = new Date((nowMs || Date.now()) + YANGON_OFFSET_MS);
   return Number(m[1]) === now.getUTCMonth() + 1;
 }
+// Birthday-month key in Yangon time, e.g. '2026-11'. The birthday extra is
+// once per birthday month (fix-batch-65), so usage is tracked per key.
+function vipBirthdayMonthKey(nowMs) {
+  const now = new Date((nowMs || Date.now()) + YANGON_OFFSET_MS);
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+// Has this VIP already used the birthday extra in this birthday month?
+// Computed from orders, not a flag on the user — so cancelling the order
+// that used it frees the bonus again (like the coupon qty caps).
+// excludeOrderId: when re-pricing an existing order, that order itself
+// must not count as "already used".
+async function vipBirthdayBonusUsed(user, nowMs, excludeOrderId) {
+  if (!user || !vipBirthdayThisMonth(user, nowMs)) return false;
+  const key = vipBirthdayMonthKey(nowMs);
+  const orders = await store.listOrders();
+  return orders.some((o) => o && o.status !== 'cancelled' && o.vip_birthday_bonus && o.vip_birthday_month === key && o.id !== excludeOrderId && o.customer && normalizePhone(o.customer.phone || '') === normalizePhone(user.phone || ''));
+}
 function vipTierPct(settings, eligibleBase) {
   let pct = 0;
   for (const tier of settings.tiers || []) {
@@ -931,8 +948,11 @@ function vipTierPct(settings, eligibleBase) {
 // Discount is computed on the ELIGIBLE items only (full-price items).
 // Sale items never get the VIP discount (post rule); option products have
 // no sale price, so they are always eligible. items: [{unit_price, qty, product}]
-function vipDiscountFor(user, items, settings, nowMs) {
-  if (!settings.enabled || !isVipActive(user, nowMs)) return { discount: 0, base: 0, pct: 0 };
+// birthdayUsed: the birthday extra is once per birthday month (fix-batch-65)
+// — when true, only the tier discount applies. Returns birthday_bonus so
+// the caller can record that this order consumed the birthday extra.
+function vipDiscountFor(user, items, settings, nowMs, birthdayUsed) {
+  if (!settings.enabled || !isVipActive(user, nowMs)) return { discount: 0, base: 0, pct: 0, birthday_bonus: false };
   let base = 0;
   for (const it of items || []) {
     const p = it.product;
@@ -940,11 +960,15 @@ function vipDiscountFor(user, items, settings, nowMs) {
     if (p.sale_price != null && p.sale_price < p.price) continue;
     base += it.unit_price * it.qty;
   }
-  if (base <= 0) return { discount: 0, base: 0, pct: 0 };
+  if (base <= 0) return { discount: 0, base: 0, pct: 0, birthday_bonus: false };
   let pct = vipTierPct(settings, base);
-  if (vipBirthdayThisMonth(user, nowMs)) pct += Number(settings.birthday_extra_pct) || 0;
-  if (pct <= 0) return { discount: 0, base, pct: 0 };
-  return { discount: Math.round((base * pct) / 100), base, pct };
+  let birthdayBonus = false;
+  if (vipBirthdayThisMonth(user, nowMs) && !birthdayUsed) {
+    pct += Number(settings.birthday_extra_pct) || 0;
+    birthdayBonus = true;
+  }
+  if (pct <= 0) return { discount: 0, base, pct: 0, birthday_bonus: false };
+  return { discount: Math.round((base * pct) / 100), base, pct, birthday_bonus: birthdayBonus };
 }
 function addMonthsISO(iso, months) {
   const d = new Date(iso);
@@ -1258,6 +1282,7 @@ app.get('/api/vip', authMiddleware, async (req, res, next) => {
       birthday_month: vipBirthdayThisMonth(u),
       tiers: settings.tiers,
       birthday_extra_pct: settings.birthday_extra_pct,
+      birthday_bonus_used: await vipBirthdayBonusUsed(u),
       enabled: settings.enabled !== false,
     });
   } catch (err) { return next(err); }
@@ -1284,7 +1309,7 @@ app.post('/api/vip/preview', authMiddleware, async (req, res, next) => {
         resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product });
       }
     }
-    const { discount, base, pct } = vipDiscountFor(u, resolved, settings);
+    const { discount, base, pct } = vipDiscountFor(u, resolved, settings, undefined, await vipBirthdayBonusUsed(u));
     if (discount <= 0) return res.json({ valid: false, reason: base <= 0 ? 'no_eligible_items' : 'not_vip', discount: 0, base, pct });
     return res.json({ valid: true, discount, pct, base, birthday_month: vipBirthdayThisMonth(u), eligible_total: base });
   } catch (err) { return next(err); }
@@ -1492,12 +1517,18 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     // only; sale items are excluded.
     let vipDiscount = 0;
     let vipPct = 0;
+    let vipBirthdayBonus = false;
+    let vipBirthdayMonth = null;
     if (!coupon) {
       const vipUser = await store.getUserByPhone(custPhone);
       const vipSettings = await getVipSettings();
-      const v = vipDiscountFor(vipUser, calcItems, vipSettings);
+      const v = vipDiscountFor(vipUser, calcItems, vipSettings, undefined, await vipBirthdayBonusUsed(vipUser));
       vipDiscount = Math.min(v.discount, subtotal);
       vipPct = v.pct;
+      // The birthday extra is consumed by the order that receives it
+      // (once per birthday month, fix-batch-65).
+      vipBirthdayBonus = !!v.birthday_bonus;
+      vipBirthdayMonth = vipBirthdayBonus ? vipBirthdayMonthKey() : null;
     }
 
     const deliveryFee = DELIVERY_FEES[deliveryMethod];
@@ -1534,6 +1565,8 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
       discount,
       vip_discount: vipDiscount,
       vip_pct: vipPct,
+      vip_birthday_bonus: vipBirthdayBonus,
+      vip_birthday_month: vipBirthdayMonth,
       total,
       delivery_fee: deliveryFee,
       delivery_note: deliveryNote(deliveryMethod, deliveryFee),
@@ -1951,9 +1984,11 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
       const custPhone = order.customer && order.customer.phone ? normalizePhone(order.customer.phone) : '';
       const vipUser = custPhone ? await store.getUserByPhone(custPhone) : null;
       const vipSettings = await getVipSettings();
-      const v = vipDiscountFor(vipUser, calcItemsEdit, vipSettings);
+      const v = vipDiscountFor(vipUser, calcItemsEdit, vipSettings, undefined, await vipBirthdayBonusUsed(vipUser, undefined, order.id));
       vipDiscount = Math.min(v.discount, subtotal);
       vipPct = v.pct;
+      order.vip_birthday_bonus = !!v.birthday_bonus;
+      order.vip_birthday_month = v.birthday_bonus ? vipBirthdayMonthKey() : null;
     }
     const oldTotal = order.total;
     // Website stock: move it by the quantity delta per line.
@@ -2022,9 +2057,11 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
       const rmProducts = await store.listProducts();
       const rmById = new Map(rmProducts.map((p) => [p.id, p]));
       const vCalcItems = (order.items || []).map((oi) => ({ unit_price: oi.unit_price, qty: oi.qty, product: rmById.get(oi.product_id) }));
-      const v = vipDiscountFor(vipUser, vCalcItems, vipSettings);
+      const v = vipDiscountFor(vipUser, vCalcItems, vipSettings, undefined, await vipBirthdayBonusUsed(vipUser, undefined, order.id));
       order.vip_discount = Math.min(v.discount, order.subtotal);
       order.vip_pct = v.pct;
+      order.vip_birthday_bonus = !!v.birthday_bonus;
+      order.vip_birthday_month = v.birthday_bonus ? vipBirthdayMonthKey() : null;
       order.total = order.subtotal - order.vip_discount;
       order.updated_at = new Date().toISOString();
       await store.saveOrder(order);
@@ -2044,8 +2081,11 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
     order.coupon_code = coupon.code;
     order.discount = discount;
     // A coupon replaces the VIP discount — they never stack (fix-batch-52).
+    // The birthday bonus is freed too: this order no longer receives it.
     order.vip_discount = 0;
     order.vip_pct = 0;
+    order.vip_birthday_bonus = false;
+    order.vip_birthday_month = null;
     order.total = order.subtotal - discount;
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
