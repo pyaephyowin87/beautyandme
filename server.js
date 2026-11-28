@@ -2229,6 +2229,27 @@ app.post('/api/manage/users/:phone/vip-extend', authMiddleware, managerMiddlewar
   } catch (err) { return next(err); }
 });
 
+// ---------- Manage: edit a customer's name (fix-batch-60) ----------
+// Admin-only name correction (e.g. a typo at registration). The phone
+// number is the identity and never changes — only the display name does,
+// so login, orders, VIP and payments are unaffected. Every rename is
+// logged so there is a record of who changed what.
+app.patch('/api/manage/users/:phone/name', authMiddleware, managerMiddleware, async (req, res, next) => {
+  try {
+    const phone = normalizePhone(req.params.phone);
+    const user = await store.getUserByPhone(phone);
+    if (!user) return res.status(404).json({ error: 'user_not_found' });
+    const name = String((req.body || {}).name || '').trim();
+    if (!name || name.length > 100) return res.status(400).json({ error: 'invalid_name' });
+    const oldName = user.name || '';
+    if (oldName === name) return res.json({ phone: user.phone, name: user.name });
+    user.name = name;
+    await store.saveUser(user);
+    await logActivity(req, 'user_name_update', 'user', phone, `${oldName || phone} → ${name}`);
+    return res.json({ phone: user.phone, name: user.name });
+  } catch (err) { return next(err); }
+});
+
 // ---------- Manage: Managers (owner only) ----------
 
 app.get('/api/manage/managers', authMiddleware, managerMiddleware, async (_req, res, next) => {
