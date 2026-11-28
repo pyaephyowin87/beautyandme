@@ -160,7 +160,7 @@ const I18N = {
     coupon_usage_limit: 'လူ limit (ယောက်)', coupon_usage_limit_hint: 'မဖြည့်ရင် ကန့်သတ်ချက် မရှိ', coupon_new_customer_only: 'Customer အသစ်တွေအတွက်ပဲ', coupon_limit_reached: 'ဒီ coupon limit ပြည့်သွားပါပြီ', coupon_not_new_customer: 'ဒီ coupon က customer အသစ်တွေအတွက်ပဲ သုံးလို့ရပါတယ်', coupon_phone_required: 'ဖုန်း နံပါတ် ထည့်ပြီးမှ ဒီ coupon သုံးလို့ရပါတယ်', coupon_limit_prefix: 'လူ', coupon_limit_suffix: 'ယောက်ပဲ သုံးလို့ရတယ်', coupon_new_only_tag: 'Customer အသစ်တွေအတွက်ပဲ', coupon_used_label: 'သုံးထားတာ', coupon_vouchers: 'စောင်', coupon_discount_given: 'လျှော့ပေးပြီးသား', coupon_edit: 'ပြင်မယ်', action_coupon_update: 'Coupon ပြင်တယ်',
     coupon_product_qty: 'Qty limit', coupon_product_qty_hint: 'ပစ္စည်း တစ်ခု ချင်းစီ ဘေးက box မှာ အရေအတွက် ထည့်လို့ရတယ် — မဖြည့်ရင် ကန့်သတ်ချက် မရှိ', coupon_qty_cap_suffix: 'ခုထိပဲ', coupon_qty_sold: 'ခု ရောင်းပြီးသား',
     coupon_stackable: 'Sale ပစ္စည်းနဲ့ ထပ်သုံးလို့ရတယ်', coupon_stackable_hint: 'ပိတ်ထားရင် sale ဈေး ရှိနေတဲ့ ပစ္စည်းတွေကို coupon လျှော့မပေးဘူး', coupon_not_stackable: 'Sale ပစ္စည်းတွေ မပါဘူး',
-    vip: 'VIP', vip_member: 'VIP Member', vip_card: 'VIP Card', vip_valid_until: 'သက်တမ်း', vip_expired: 'သက်တမ်း ကုန်သွားပါပြီ', vip_expiring_soon: 'သက်တမ်း ကုန်တော့မယ် — 200,000 ဖိုး ဝယ်ရင် သက်တမ်း တိုးမယ်', vip_discount: 'VIP လျှော့ဈေး', vip_birthday: 'မွေးနေ့', vip_birthday_month: 'မွေးနေ့လ အပို လျှော့ဈေး', vip_grant: 'VIP ပေးမယ်', vip_revoke: 'VIP ဖြုတ်မယ်', vip_extend: 'သက်တမ်း +၁ နှစ် တိုးမယ်', vip_settings: 'VIP Settings', vip_lifetime: 'စုစုပေါင်း ဝယ်ထားတာ', vip_grant_threshold: 'VIP ဖြစ်ဖို့ amount', vip_renewal_threshold: 'သက်တမ်း တိုးဖို့ amount', vip_validity_months: 'သက်တမ်း (လ)', vip_birthday_extra: 'မွေးနေ့ အပို %', vip_enabled: 'VIP အစီအစဉ် ဖွင့်ထားတယ်', vip_days_left: 'ရက် ကျန်တယ်', vip_granted: 'VIP ပေးလိုက်ပါပြီ', vip_extended: 'သက်တမ်း တိုးလိုက်ပါပြီ', vip_not_vip: 'VIP မဟုတ်ပါ', vip_code: 'VIP Code', vip_welcome_hi: 'မင်္ဂလာပါ', vip_welcome_save: 'VIP ဝယ်တိုင်း 5%–10% လျှော့ဈေး ရပါတယ်', filter_all: 'အားလုံး', filter_vip: 'VIP သီးသန့်', filter_expiring: 'သက်တမ်းနီးနေသူ', vip_tier_hint: 'Tier 1 က အမြဲ 0 Ks ကစတယ် — amount ကြီးလာတိုင်း % များလာရမယ်', action_vip_grant: 'VIP ပေးတယ်', action_vip_revoke: 'VIP ဖြုတ်တယ်', action_vip_extend: 'VIP သက်တမ်း တိုးတယ်', action_vip_settings_update: 'VIP settings ပြင်တယ်',
+    vip: 'VIP', vip_member: 'VIP Member', vip_card: 'VIP Card', vip_valid_until: 'သက်တမ်း', vip_expired: 'သက်တမ်း ကုန်သွားပါပြီ', vip_expiring_soon: 'သက်တမ်း ကုန်တော့မယ် — 200,000 ဖိုး ဝယ်ရင် သက်တမ်း တိုးမယ်', vip_discount: 'VIP လျှော့ဈေး', vip_birthday: 'မွေးနေ့', vip_birthday_month: 'မွေးနေ့လ အပို လျှော့ဈေး', vip_grant: 'VIP ပေးမယ်', vip_revoke: 'VIP ဖြုတ်မယ်', vip_extend: 'သက်တမ်း +၁ နှစ် တိုးမယ်', vip_settings: 'VIP Settings', vip_lifetime: 'စုစုပေါင်း ဝယ်ထားတာ', vip_grant_threshold: 'VIP ဖြစ်ဖို့ amount', vip_renewal_threshold: 'သက်တမ်း တိုးဖို့ amount', vip_validity_months: 'သက်တမ်း (လ)', vip_birthday_extra: 'မွေးနေ့ အပို %', vip_enabled: 'VIP အစီအစဉ် ဖွင့်ထားတယ်', vip_days_left: 'ရက် ကျန်တယ်', vip_granted: 'VIP ပေးလိုက်ပါပြီ', vip_extended: 'သက်တမ်း တိုးလိုက်ပါပြီ', vip_not_vip: 'VIP မဟုတ်ပါ', vip_code: 'VIP Code', vip_welcome_hi: 'မင်္ဂလာပါ', vip_welcome_save: 'VIP ဝယ်တိုင်း 5%–10% လျှော့ဈေး ရပါတယ်', filter_all: 'အားလုံး', filter_vip: 'VIP သီးသန့်', filter_expiring: 'သက်တမ်းနီးနေသူ', vip_tier_hint: 'Tier 1 က အမြဲ 0 Ks ကစတယ် — amount ကြီးလာတိုင်း % များလာရမယ်', action_vip_grant: 'VIP ပေးတယ်', action_vip_revoke: 'VIP ဖြုတ်တယ်', action_vip_extend: 'VIP သက်တမ်း တိုးတယ်', action_vip_settings_update: 'VIP settings ပြင်တယ်', edit_name: 'နာမည် ပြင်မယ်', name_updated: 'နာမည် ပြင်လိုက်ပါပြီ', name_empty: 'နာမည် အလွတ် မဖြစ်ရပါ', action_user_name_update: 'Customer နာမည် ပြင်တယ်',
     sku: 'SKU / Barcode', scan: 'Scan', scan_title: 'Barcode စကင်ဖတ်မယ်', scan_hint: 'Barcode ကို ကင်မရာ ဘောင်ထဲ ထည့်ပြပါ', scan_failed: 'ဖတ်မရပါ — လက်နဲ့ ရိုက်ထည့်ပါ', duplicate_sku: 'ဒီ barcode ရှိပြီးသား ဖြစ်နေပါတယ်',
     coupon_no_eligible_items: 'ဒီ coupon က သတ်မှတ်ထားတဲ့ ပစ္စည်း / brand တွေအတွက်ပဲ သုံးလို့ရပါတယ် — cart ထဲမှာ အဲဒါတွေ မရှိသေးပါ',
     search_products_ph: 'ပစ္စည်း ရှာပါ…', no_products_found: 'ပစ္စည်း မတွေ့ပါ',
@@ -340,7 +340,7 @@ const I18N = {
     coupon_usage_limit: 'People limit', coupon_usage_limit_hint: 'Leave blank for no limit', coupon_new_customer_only: 'New customers only', coupon_limit_reached: 'This coupon has reached its usage limit', coupon_not_new_customer: 'This coupon is only for new customers', coupon_phone_required: 'Enter your phone number to use this coupon', coupon_limit_prefix: 'First', coupon_limit_suffix: 'people only', coupon_new_only_tag: 'New customers only', coupon_used_label: 'Used', coupon_vouchers: 'vouchers', coupon_discount_given: 'Discount given', coupon_edit: 'Edit', action_coupon_update: 'Updated a coupon',
     coupon_product_qty: 'Qty limit', coupon_product_qty_hint: 'Set a qty per product in the box beside it — leave blank for no limit', coupon_qty_cap_suffix: 'units max', coupon_qty_sold: 'sold',
     coupon_stackable: 'Stacks with sale items', coupon_stackable_hint: 'When off, items already on sale get no coupon discount', coupon_not_stackable: 'Sale items excluded',
-    vip: 'VIP', vip_member: 'VIP Member', vip_card: 'VIP Card', vip_valid_until: 'Valid until', vip_expired: 'Membership expired', vip_expiring_soon: 'Expiring soon — spend 200,000 Ks to renew', vip_discount: 'VIP discount', vip_birthday: 'Birthday', vip_birthday_month: 'Birthday month extra', vip_grant: 'Make VIP', vip_revoke: 'Remove VIP', vip_extend: 'Extend 1 year', vip_settings: 'VIP Settings', vip_lifetime: 'Lifetime total', vip_grant_threshold: 'VIP grant amount', vip_renewal_threshold: 'Renewal amount', vip_validity_months: 'Validity (months)', vip_birthday_extra: 'Birthday extra %', vip_enabled: 'VIP program enabled', vip_days_left: 'days left', vip_granted: 'VIP granted', vip_extended: 'Validity extended', vip_not_vip: 'Not VIP', vip_code: 'VIP Code', vip_welcome_hi: 'Welcome back', vip_welcome_save: 'VIPs save 5%–10% on every order', filter_all: 'All', filter_vip: 'VIP only', filter_expiring: 'Expiring soon', vip_tier_hint: 'Tier 1 always starts at 0 Ks — % should grow with the amount', action_vip_grant: 'Granted VIP', action_vip_revoke: 'Revoked VIP', action_vip_extend: 'Extended VIP', action_vip_settings_update: 'Updated VIP settings',
+    vip: 'VIP', vip_member: 'VIP Member', vip_card: 'VIP Card', vip_valid_until: 'Valid until', vip_expired: 'Membership expired', vip_expiring_soon: 'Expiring soon — spend 200,000 Ks to renew', vip_discount: 'VIP discount', vip_birthday: 'Birthday', vip_birthday_month: 'Birthday month extra', vip_grant: 'Make VIP', vip_revoke: 'Remove VIP', vip_extend: 'Extend 1 year', vip_settings: 'VIP Settings', vip_lifetime: 'Lifetime total', vip_grant_threshold: 'VIP grant amount', vip_renewal_threshold: 'Renewal amount', vip_validity_months: 'Validity (months)', vip_birthday_extra: 'Birthday extra %', vip_enabled: 'VIP program enabled', vip_days_left: 'days left', vip_granted: 'VIP granted', vip_extended: 'Validity extended', vip_not_vip: 'Not VIP', vip_code: 'VIP Code', vip_welcome_hi: 'Welcome back', vip_welcome_save: 'VIPs save 5%–10% on every order', filter_all: 'All', filter_vip: 'VIP only', filter_expiring: 'Expiring soon', vip_tier_hint: 'Tier 1 always starts at 0 Ks — % should grow with the amount', action_vip_grant: 'Granted VIP', action_vip_revoke: 'Revoked VIP', action_vip_extend: 'Extended VIP', action_vip_settings_update: 'Updated VIP settings', edit_name: 'Edit name', name_updated: 'Name updated', name_empty: 'Name cannot be empty', action_user_name_update: 'Updated customer name',
     sku: 'SKU / Barcode', scan: 'Scan', scan_title: 'Scan barcode', scan_hint: 'Point the camera at the barcode', scan_failed: "Couldn't read it — type it in", duplicate_sku: 'This barcode is already used',
     coupon_no_eligible_items: 'This coupon only applies to selected products / brands — none are in your cart yet',
     search_products_ph: 'Search products…', no_products_found: 'No products found',
@@ -2436,7 +2436,7 @@ async function loadMgUsers(reset) {
     if (moreBtn) moreBtn.style.display = (data.total != null && mgUsers.offset < data.total) ? '' : 'none';
     if (!mgUsers.items.length) { wrap.innerHTML = '<div class="empty">' + esc(t('no_users')) + '</div>'; return; }
     wrap.innerHTML = mgUsers.items.map((u) =>
-      '<div class="mg-card" style="margin-bottom:10px"><div class="kv-row"><span><strong>' + esc(u.name || '') + '</strong> — <a href="tel:' + esc(u.phone) + '" style="color:inherit">' + esc(u.phone) + '</a></span><span>' + esc(t('orders')) + ': ' + (u.orders_count || 0) + '</span></div>' +
+      '<div class="mg-card" style="margin-bottom:10px"><div class="kv-row"><span><strong>' + esc(u.name || '') + '</strong> <button type="button" class="btn btn-outline btn-sm" data-mgname="' + esc(u.phone) + '" title="' + esc(t('edit_name')) + '">✏️</button> — <a href="tel:' + esc(u.phone) + '" style="color:inherit">' + esc(u.phone) + '</a></span><span>' + esc(t('orders')) + ': ' + (u.orders_count || 0) + '</span></div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">' +
       (u.is_owner ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('owner')) + '</span>' : '') +
       (u.is_manager && !u.is_owner ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('manager')) + '</span>' : '') +
@@ -2459,6 +2459,10 @@ async function loadMgUsers(reset) {
       '<input type="text" placeholder="' + esc(t('new_password')) + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:140px">' +
       '<button type="button" class="btn btn-primary btn-sm" data-pwsave="' + esc(u.phone) + '">' + esc(t('save')) + '</button>' +
       '</div><div style="margin-top:6px;color:var(--muted);font-size:13px">' + esc(t('pw_reset_hint')) + '</div></div>' +
+      '<div data-nameform="' + esc(u.phone) + '" hidden style="margin-top:10px"><div class="row-flex">' +
+      '<input type="text" value="' + esc(u.name || '') + '" style="flex:1;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;min-width:140px">' +
+      '<button type="button" class="btn btn-primary btn-sm" data-namesave="' + esc(u.phone) + '">' + esc(t('save')) + '</button>' +
+      '</div></div>' +
       '</div>').join('');
     $$('[data-mgpw]', wrap).forEach((b) => b.addEventListener('click', () => {
       const form = wrap.querySelector('[data-pwform="' + b.dataset.mgpw + '"]');
@@ -2474,6 +2478,24 @@ async function loadMgUsers(reset) {
         toast(t('password_changed'));
         if (form) form.hidden = true;
         if (inp) inp.value = '';
+      } catch (e) { toast(e.status === 403 ? t('owner_only') : t('error_load')); }
+    }));
+    // Customer-name edit (fix-batch-60): pencil toggles the inline form;
+    // saving PATCHes /manage/users/:phone/name and reloads the list so
+    // the corrected name shows everywhere (rows, VIP card, orders).
+    $$('[data-mgname]', wrap).forEach((b) => b.addEventListener('click', () => {
+      const form = wrap.querySelector('[data-nameform="' + b.dataset.mgname + '"]');
+      if (form) form.hidden = !form.hidden;
+    }));
+    $$('[data-namesave]', wrap).forEach((b) => b.addEventListener('click', async () => {
+      const form = wrap.querySelector('[data-nameform="' + b.dataset.namesave + '"]');
+      const inp = form ? form.querySelector('input') : null;
+      const val = inp ? inp.value.trim() : '';
+      if (!val) { toast(t('name_empty')); return; }
+      try {
+        await api('/manage/users/' + encodeURIComponent(b.dataset.namesave) + '/name', { method: 'PATCH', body: JSON.stringify({ name: val }) });
+        toast(t('name_updated'));
+        loadMgUsers(true);
       } catch (e) { toast(e.status === 403 ? t('owner_only') : t('error_load')); }
     }));
     // VIP controls (fix-batch-52): grant/revoke + birthday (admin-only) +
