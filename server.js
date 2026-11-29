@@ -2276,6 +2276,12 @@ app.patch('/api/manage/users/:phone/password', authMiddleware, managerMiddleware
 // vip_until to now + validity_months when the card is not currently active;
 // an active card keeps its expiry. Birthday is admin-only (the customer
 // must not be able to change it and take the birthday extra every month).
+// fix-batch-69: the admin may also pass an explicit vip_until ('YYYY-MM-DD')
+// when granting, or on its own to change an existing VIP's expiry — used
+// when a physical member card is moved into the app, so the card keeps its
+// real remaining validity instead of a fresh 1 year. The date is stored at
+// 23:59:59 UTC so the card stays valid through the whole expiry date in
+// Yangon time. Every expiry change is logged (vip_expiry_update).
 app.patch('/api/manage/users/:phone/vip', authMiddleware, managerMiddleware, async (req, res, next) => {
   try {
     const phone = normalizePhone(req.params.phone);
@@ -2284,6 +2290,17 @@ app.patch('/api/manage/users/:phone/vip', authMiddleware, managerMiddleware, asy
     const b = req.body || {};
     const settings = await getVipSettings();
     const wasActive = isVipActive(user);
+    const oldUntil = user.vip_until || null;
+    let explicitUntil = null;
+    if (b.vip_until !== undefined && b.vip_until !== null && String(b.vip_until).trim() !== '') {
+      const v = String(b.vip_until).trim();
+      const m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const d = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+      if (!m || !d || Number.isNaN(d.getTime()) || d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3] || +m[1] < 2000 || +m[1] > 2100) {
+        return res.status(400).json({ error: 'invalid_vip_until' });
+      }
+      explicitUntil = v + 'T23:59:59.999Z';
+    }
     if (b.vip_birthday !== undefined) {
       const v = String(b.vip_birthday || '').trim();
       if (v !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return res.status(400).json({ error: 'invalid_birthday' });
@@ -2291,14 +2308,22 @@ app.patch('/api/manage/users/:phone/vip', authMiddleware, managerMiddleware, asy
     }
     if (b.is_vip !== undefined) {
       user.is_vip = !!b.is_vip;
-      if (user.is_vip && !isVipActive(user)) {
-        user.vip_until = addMonthsISO(new Date().toISOString(), settings.validity_months);
+      if (user.is_vip) {
+        if (explicitUntil) {
+          user.vip_until = explicitUntil;
+        } else if (!isVipActive(user)) {
+          user.vip_until = addMonthsISO(new Date().toISOString(), settings.validity_months);
+        }
       }
       // First grant (or a VIP from before codes existed) gets the next
       // free VIP code — kept for life, even across revoke + re-grant.
       if (user.is_vip && !user.vip_code) {
         user.vip_code = nextVipCode(await store.listUsers());
       }
+    } else if (explicitUntil) {
+      // Expiry-only edit: only a current VIP's date may change.
+      if (!user.is_vip) return res.status(400).json({ error: 'not_vip' });
+      user.vip_until = explicitUntil;
     }
     await store.saveUser(user);
     if (user.is_vip && !wasActive) {
@@ -2306,6 +2331,8 @@ app.patch('/api/manage/users/:phone/vip', authMiddleware, managerMiddleware, asy
       await logActivity(req, 'vip_grant', 'user', phone, `${user.name || phone} — VIP ${user.vip_code || ''} until ${user.vip_until ? user.vip_until.slice(0, 10) : '—'}`);
     } else if (!user.is_vip && wasActive) {
       await logActivity(req, 'vip_revoke', 'user', phone, `${user.name || phone} — VIP revoked`);
+    } else if (explicitUntil && user.is_vip && wasActive && oldUntil !== user.vip_until) {
+      await logActivity(req, 'vip_expiry_update', 'user', phone, `${user.name || phone} — VIP until ${user.vip_until.slice(0, 10)} (was ${oldUntil ? oldUntil.slice(0, 10) : '—'})`);
     }
     return res.json({ phone: user.phone, is_vip: !!user.is_vip, vip_until: user.vip_until || null, vip_code: user.vip_code || null, vip_birthday: user.vip_birthday || null });
   } catch (err) { return next(err); }
