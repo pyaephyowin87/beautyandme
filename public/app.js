@@ -121,6 +121,7 @@ const I18N = {
     mig_remove_btn: 'WP ပုံတွေ အကုန် ဖြုတ်မယ်',
     confirm_remove_external: 'WP ပုံတွေ အကုန် ဖြုတ်မှာ သေချာလား? ပုံဖြုတ်လိုက်တဲ့ ပစ္စည်းတွေက "ပုံ မရှိသေးပါ" လို့ ပြမယ် — ဝန်ထမ်းတွေ ပြန်ထည့်မှ ပုံပြန်ပေါ်မယ်။',
     mig_removed: 'ဖြုတ်ပြီးပါပြီ',
+    cleanup_orders_btn: 'စမ်းသပ် order တွေ အကုန် ဖျက်မယ်', cleanup_orders_hint: 'ဆိုင်ဖွင့်ခါနီး စမ်းသပ် order တွေကို တစ်ခါတည်း ရှင်းဖို့ — တစ်ကြိမ်သာ သုံးလို့ရတယ်', cleanup_orders_now: 'ခု ရှိတဲ့ order', cleanup_orders_confirm: 'order တွေ အကုန် ဖျက်မှာ သေချာလား? ပြန်မရဘူး။ User၊ VIP၊ coupon၊ ပစ္စည်း တွေ မထိပါဘူး။', cleanup_orders_done: 'ဖျက်ပြီးပါပြီ', action_orders_cleanup: 'စမ်းသပ် order တွေ ဖျက်တယ်',
     action_image_migrate: 'ပုံတွေ ဆိုင်ထဲ ရွှေ့တယ်',
     products: 'ပစ္စည်းများ', orders: 'အော်ဒါများ', sales: 'ရောင်းအား', customers: 'ဝယ်သူများ',
     rename_title: 'Brand / Category ပြင်မယ်', rename_new_name: 'နာမည် အသစ်', rename_btn: 'ပြင်မယ်', rename_done: 'ပြင်ပြီးပါပြီ',
@@ -301,6 +302,7 @@ const I18N = {
     mig_remove_btn: 'Remove all WP photos',
     confirm_remove_external: 'Remove all WP photos? Those products will show "No photo yet" until staff re-add their photos.',
     mig_removed: 'Removed',
+    cleanup_orders_btn: 'Delete all test orders', cleanup_orders_hint: 'One-time cleanup before go-live — removes every test order. Can only be used once.', cleanup_orders_now: 'Orders now', cleanup_orders_confirm: 'Delete ALL orders? This cannot be undone. Users, VIPs, coupons and products are not touched.', cleanup_orders_done: 'Deleted', action_orders_cleanup: 'Deleted test orders',
     action_image_migrate: 'Moved photos into the shop',
     products: 'Products', orders: 'Orders', sales: 'Sales', customers: 'Customers',
     rename_title: 'Rename brand / category', rename_new_name: 'New name', rename_btn: 'Rename', rename_done: 'Renamed',
@@ -2096,6 +2098,9 @@ function loadManage(tab) {
 /* ---------------- manage: orders ---------------- */
 let mgOrders = { q: '', status: '', offset: 0, items: [] };
 async function renderManageOrders(body) {
+  // One-time test-orders cleanup (fix-batch-70): owner only — managers
+  // and sale staff never see the card (the server also refuses them).
+  const isOwner = state.user && (state.user.is_owner || state.user.phone === '095117366');
   body.innerHTML =
     '<div class="mg-card"><div class="row-flex">' +
     '<input id="mgOrderSearch" type="search" placeholder="' + esc(t('search_orders')) + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:160px">' +
@@ -2105,7 +2110,14 @@ async function renderManageOrders(body) {
     '</select>' +
     '<button class="btn btn-primary" type="button" id="mgOrderSearchBtn">' + esc(t('search_btn')) + '</button>' +
     '</div><div id="mgOrderWrap" style="margin-top:12px"></div>' +
-    '<div class="center" style="margin-top:12px"><button class="btn btn-outline" type="button" id="mgOrderMoreBtn">' + esc(t('more')) + '</button></div></div>';
+    '<div class="center" style="margin-top:12px"><button class="btn btn-outline" type="button" id="mgOrderMoreBtn">' + esc(t('more')) + '</button></div></div>' +
+    (isOwner ?
+      '<div class="mg-card" id="mgCleanupCard" style="margin-top:12px;border:1.5px solid #C0392B">' +
+      '<div style="font-weight:700;color:#C0392B">' + esc(t('cleanup_orders_btn')) + '</div>' +
+      '<div class="muted" style="margin:6px 0">' + esc(t('cleanup_orders_hint')) + '</div>' +
+      '<div id="mgCleanupPreview" class="muted">' + esc(t('loading')) + '</div>' +
+      '<button class="btn btn-danger" type="button" id="mgCleanupBtn" style="margin-top:8px" disabled>' + esc(t('cleanup_orders_btn')) + '</button>' +
+      '<div id="mgCleanupMsg" class="muted" style="margin-top:8px"></div></div>' : '');
   mgOrders = { q: '', status: '', offset: 0, items: [] };
   const doSearch = () => {
     mgOrders.q = $('#mgOrderSearch').value.trim();
@@ -2118,6 +2130,37 @@ async function renderManageOrders(body) {
   $('#mgOrderStatus').addEventListener('change', doSearch);
   $('#mgOrderMoreBtn').addEventListener('click', () => loadMgOrders(false));
   loadMgOrders(true);
+  if (isOwner) loadCleanupPreview();
+}
+// One-time test-orders cleanup (fix-batch-70): the preview (count + total)
+// comes from the server so the owner sees exactly what will be deleted.
+// Cancelling the confirm leaves everything untouched and the button stays.
+// After a confirmed wipe the card removes itself; the server also refuses
+// a second wipe, so the button can never come back.
+let mgCleanupPreview = null;
+async function loadCleanupPreview() {
+  const card = $('#mgCleanupCard');
+  if (!card) return;
+  try {
+    const p = await api('/manage/orders/cleanup-preview');
+    if (p.already_cleaned) { card.remove(); return; }
+    mgCleanupPreview = p;
+    $('#mgCleanupPreview').textContent = t('cleanup_orders_now') + ': ' + p.count + ' • ' + fmt(p.total);
+    const btn = $('#mgCleanupBtn');
+    btn.disabled = false;
+    btn.addEventListener('click', async () => {
+      const prev = mgCleanupPreview;
+      if (!prev) return;
+      if (!window.confirm(prev.count + ' orders — ' + fmt(prev.total) + '\n' + t('cleanup_orders_confirm'))) return;
+      $('#mgCleanupMsg').textContent = t('loading');
+      try {
+        const r = await api('/manage/orders/cleanup', { method: 'POST', body: JSON.stringify({ confirm: true }) });
+        $('#mgCleanupMsg').textContent = t('cleanup_orders_done') + ' — ' + r.deleted_orders;
+        card.remove();
+        loadMgOrders(true);
+      } catch (e) { $('#mgCleanupMsg').textContent = t('error_load') + (e && e.message ? ' (' + e.message + ')' : ''); }
+    });
+  } catch (e) { card.remove(); }
 }
 async function loadMgOrders(reset) {
   const wrap = $('#mgOrderWrap');
