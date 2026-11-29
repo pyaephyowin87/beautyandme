@@ -2434,6 +2434,41 @@ app.patch('/api/manage/users/:phone/name', authMiddleware, managerMiddleware, as
   } catch (err) { return next(err); }
 });
 
+// ---------- Manage: delete a user (fix-batch-71) ----------
+// Owner only, one user at a time, with a confirm dialog in the UI — for
+// spam accounts and accounts opened for no reason. Refuses when the user
+// has any orders (deleting would orphan them), is a VIP (never silently
+// drop a VIP grant), is the owner, or is the caller's own account. On
+// success the user record goes with their inbox rows, push tokens and
+// reset tokens, and the phone is stripped from the managers / sale-staff
+// lists — otherwise a deleted manager could come back as one simply by
+// re-registering the same phone. The activity log keeps its history rows.
+app.delete('/api/manage/users/:phone', authMiddleware, ownerMiddleware, async (req, res, next) => {
+  try {
+    const phone = normalizePhone(req.params.phone);
+    const user = await store.getUserByPhone(phone);
+    if (!user) return res.status(404).json({ error: 'user_not_found' });
+    if (phone === MANAGER_PHONE) return res.status(400).json({ error: 'cannot_delete_owner' });
+    if (req.user && normalizePhone(req.user.phone) === phone) return res.status(400).json({ error: 'cannot_delete_self' });
+    if (user.is_vip) return res.status(400).json({ error: 'is_vip' });
+    const orders = await store.listOrders();
+    const hasOrders = orders.some((o) => normalizePhone((o.customer && o.customer.phone) || o.user_phone || '') === phone);
+    if (hasOrders) return res.status(400).json({ error: 'has_orders' });
+    const deletedNotifications = await store.deleteNotificationsForUser(phone);
+    const deletedTokens = await store.deleteDeviceTokensForUser(phone);
+    const deletedResetTokens = await store.deleteResetTokensForUser(phone);
+    await store.deleteUser(phone);
+    for (const key of ['managers', 'sale_staff']) {
+      const list = (await store.getSetting(key)) || [];
+      if (Array.isArray(list) && list.includes(phone)) {
+        await store.setSetting(key, list.filter((p) => p !== phone));
+      }
+    }
+    await logActivity(req, 'user_delete', 'user', phone, `deleted user ${user.name || phone} (${phone})`);
+    return res.json({ ok: true, phone, deleted_notifications: deletedNotifications, deleted_tokens: deletedTokens, deleted_reset_tokens: deletedResetTokens });
+  } catch (err) { return next(err); }
+});
+
 // ---------- Manage: Managers (owner only) ----------
 
 app.get('/api/manage/managers', authMiddleware, managerMiddleware, async (_req, res, next) => {
