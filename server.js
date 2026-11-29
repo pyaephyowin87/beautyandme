@@ -1863,6 +1863,63 @@ app.get('/api/manage/orders', authMiddleware, orderStaffMiddleware, async (req, 
   } catch (err) { return next(err); }
 });
 
+// ---------- Manage: one-time test-orders cleanup (fix-batch-70) ----------
+// Every order in the shop right now is a test order (the shop has never
+// been announced to customers). The owner — and ONLY the owner — can wipe
+// them all before go-live. The button first shows the count + total, then
+// asks for confirmation; cancelling leaves everything untouched. After a
+// confirmed wipe the settings flag 'test_orders_cleaned' is set and the
+// button hides permanently (the server refuses a second wipe with 409),
+// so it can never delete real orders after go-live.
+// Deleted with the orders: their payment screenshots (DB) and their inbox
+// rows (they would point at deleted orders). Users, VIP grants, coupons,
+// products and payment settings are NOT touched. Dashboard stats and
+// lifetime totals are computed from orders, so they drop to zero on their
+// own. Website stock taken by a wiped pre-delivery order is returned, the
+// same as cancelling it (delivered orders keep their stock taken).
+app.get('/api/manage/orders/cleanup-preview', authMiddleware, ownerMiddleware, async (_req, res, next) => {
+  try {
+    const orders = await store.listOrders();
+    const total = orders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+    const alreadyCleaned = (await store.getSetting('test_orders_cleaned')) === true;
+    return res.json({ count: orders.length, total, already_cleaned: alreadyCleaned });
+  } catch (err) { return next(err); }
+});
+
+app.post('/api/manage/orders/cleanup', authMiddleware, ownerMiddleware, async (req, res, next) => {
+  try {
+    if (!req.body || req.body.confirm !== true) {
+      return res.status(400).json({ error: 'confirm_required' });
+    }
+    if ((await store.getSetting('test_orders_cleaned')) === true) {
+      return res.status(409).json({ error: 'already_cleaned' });
+    }
+    const orders = await store.listOrders();
+    const ids = orders.map((o) => o.id).filter(Boolean);
+    const total = orders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+    // Return website stock taken by wiped pre-delivery orders (same rule
+    // as cancelling: never for delivered orders).
+    const PRE_DELIVERY = ['pending', 'confirmed', 'delivering'];
+    const products = await store.listProducts();
+    const byId = new Map(products.map((p) => [p.id, p]));
+    let stockReturned = 0;
+    const touched = new Set();
+    for (const o of orders) {
+      if (o.stock_adjusted && !o.stock_returned && PRE_DELIVERY.includes(o.status)) {
+        stockReturned += applyStockChange(byId, o.items || [], +1);
+        for (const oi of o.items || []) { const p = byId.get(oi.product_id); if (p) touched.add(p); }
+      }
+    }
+    for (const p of touched) await store.saveProduct(p);
+    const deletedScreenshots = await store.deleteScreenshots(ids);
+    const deletedNotifications = await store.deleteNotificationsForOrders(ids);
+    const deletedOrders = await store.deleteOrders(ids);
+    await store.setSetting('test_orders_cleaned', true);
+    await logActivity(req, 'orders_cleanup', 'orders', 'all', `Deleted ${deletedOrders} test orders, total ${total} Ks`);
+    return res.json({ ok: true, deleted_orders: deletedOrders, deleted_notifications: deletedNotifications, deleted_screenshots: deletedScreenshots, total_amount: total, stock_returned: stockReturned });
+  } catch (err) { return next(err); }
+});
+
 app.get('/api/manage/orders/:id', authMiddleware, orderStaffMiddleware, async (req, res, next) => {
   try {
     const order = await store.getOrder(req.params.id);
