@@ -80,7 +80,7 @@ const I18N = {
     insufficient_stock: 'ပစ္စည်း stock မလုံလောက်ပါ။ အရေအတွက် လျှော့ပြီး ပြန်ကြိုးစားပါ။',
     orders_title: 'ကျွန်ုပ်၏ အော်ဒါများ', login_needed: 'အော်ဒါများ ကြည့်ဖို့ အကောင့် ဝင်ပါ။',
     no_orders: 'အော်ဒါမရှိသေးပါ', order_detail: 'အော်ဒါ အသေးစိတ်',
-    register: 'Register', password: 'Password', auth_fail: 'ဖုန်း (သို့) Password မမှန်ပါ',
+    register: 'Register', password: 'Password', auth_fail: 'ဖုန်း (သို့) Password မမှန်ပါ', too_many_registrations: 'ခဏစောင့်ပြီး ပြန်ဖွင့်ပေးပါ — ဒီ WiFi/လိုင်းကနေ တစ်နာရီမှာ account ၅ ခုထိ ဖွင့်လို့ရပါတယ်',
     coming_soon: 'App မကြာခင် လာပါမယ်',
     close: 'ပိတ်မယ်', remove: 'ဖယ်မယ်', save: 'သိမ်းမယ်', add: 'ထည့်မယ်', del: 'ဖျက်မယ်',
     saved: 'သိမ်းပြီးပါပြီ', deleted: 'ဖျက်ပြီးပါပြီ', confirm_delete: 'ဖျက်မှာ သေချာလား?',
@@ -260,7 +260,7 @@ const I18N = {
     insufficient_stock: 'Not enough stock for one of the items. Please reduce the quantity and try again.',
     orders_title: 'My Orders', login_needed: 'Please log in to see your orders.',
     no_orders: 'No orders yet', order_detail: 'Order Details',
-    register: 'Register', password: 'Password', auth_fail: 'Phone or password is incorrect',
+    register: 'Register', password: 'Password', auth_fail: 'Phone or password is incorrect', too_many_registrations: 'Please wait a little and try again — up to 5 accounts per hour from this connection.',
     coming_soon: 'App coming soon',
     close: 'Close', remove: 'Remove', save: 'Save', add: 'Add', del: 'Delete',
     saved: 'Saved', deleted: 'Deleted', confirm_delete: 'Are you sure you want to delete this?',
@@ -1606,7 +1606,7 @@ async function submitAuth() {
   try {
     const path = authMode === 'register' ? '/auth/register' : '/auth/login';
     const body = authMode === 'register'
-      ? { name: name, phone: phone, password: password, email: email || null }
+      ? { name: name, phone: phone, password: password, email: email || null, bm_hp: ($('#authHp') ? $('#authHp').value : '') }
       : { phone: phone, password: password };
     const res = await api(path, { method: 'POST', body: JSON.stringify(body) });
     if (res.token) {
@@ -1630,6 +1630,7 @@ async function submitAuth() {
     else if (authMode === 'register' && code === 'invalid_email') err.textContent = t('invalid_email');
     else if (authMode === 'register' && code === 'phone_registered') err.textContent = t('phone_registered');
     else if (authMode === 'register' && code === 'invalid_phone') err.textContent = t('invalid_phone');
+    else if (authMode === 'register' && code === 'too_many_registrations') err.textContent = t('too_many_registrations');
     else err.textContent = t('auth_fail');
     err.hidden = false;
   } finally { btn.disabled = false; }
