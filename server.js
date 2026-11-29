@@ -31,6 +31,10 @@ const mailer = require('./lib/mailer');
 const push = require('./lib/push');
 
 const app = express();
+// Render sits behind a proxy: without this, req.ip would be the proxy's
+// address for EVERYONE and one shared rate-limit bucket would block the
+// whole shop. Trust exactly one proxy hop (Render).
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 const MANAGER_PHONE = '095117366';
 const SHOP_PHONE = '09765117366';
@@ -616,13 +620,41 @@ app.post('/api/manage/categories/rename', authMiddleware, managerMiddleware, asy
   try { return await renameCatalogValue(req, res, 'category'); } catch (err) { return next(err); }
 });
 
+// ---------- Registration abuse guard (fix-batch-68) ----------
+// In-memory register throttle: 5 attempts per IP per rolling hour.
+// Counted AFTER validation, so a real customer's typos never burn the
+// quota; a bot hammering valid-format signups hits the wall fast. A
+// restart clears it — acceptable for a throttle, not a record.
+const REGISTER_LIMIT = 5;
+const REGISTER_WINDOW_MS = 60 * 60 * 1000;
+const registerAttempts = new Map(); // ip -> [timestamps]
+function registerAllowed(ip) {
+  const now = Date.now();
+  const list = (registerAttempts.get(ip) || []).filter((ts) => now - ts < REGISTER_WINDOW_MS);
+  if (list.length >= REGISTER_LIMIT) { registerAttempts.set(ip, list); return false; }
+  list.push(now);
+  registerAttempts.set(ip, list);
+  return true;
+}
+
 app.post('/api/auth/register', async (req, res, next) => {
   try {
+    // Honeypot: the form carries an off-screen field no human ever sees
+    // or fills. Anything in it means a bot filling every input — refuse
+    // with a generic error, same as a bad request.
+    if (req.body && typeof req.body.bm_hp === 'string' && req.body.bm_hp.trim() !== '') {
+      return res.status(400).json({ error: 'invalid_request' });
+    }
     const { name, phone, password, email } = req.body || {};
     const cleanPhone = normalizePhone(phone);
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'name_required' });
     if (!isValidMyanmarPhone(cleanPhone)) return res.status(400).json({ error: 'invalid_phone' });
     if (!password || String(password).length < 4) return res.status(400).json({ error: 'password_too_short' });
+    // Throttle: 5 registrations per IP per hour. Checked after validation
+    // so typos don't burn the quota (see registerAllowed above).
+    if (!registerAllowed(req.ip)) {
+      return res.status(429).json({ error: 'too_many_registrations' });
+    }
     // Email is OPTIONAL at registration — but when given it must be valid
     // and not already used by another account (it is the password-reset
     // channel, so two accounts can't share one).
