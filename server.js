@@ -1381,7 +1381,16 @@ function deliveryNote(method, fee) {
 // managed on the website (today's behaviour: the stored in_stock boolean
 // rules, as seeded from POS). Customers never see the number, only
 // in_stock / sold out.
+// Paused = staff stopped selling it (POS empty, waiting for restock).
+// It overrides stock: the product reads sold out everywhere — shop grid,
+// detail, cart and order creation all use in_stock — but the stock
+// NUMBERS stay untouched, so unpausing restores the old status exactly.
 function syncInStock(p) {
+  if (p.paused) {
+    if (Array.isArray(p.options) && p.options.length) for (const o of p.options) o.in_stock = false;
+    p.in_stock = false;
+    return;
+  }
   if (Array.isArray(p.options) && p.options.length) {
     for (const o of p.options) if (o.stock != null) o.in_stock = Number(o.stock) > 0;
     p.in_stock = p.options.some((o) => o.in_stock);
@@ -2424,9 +2433,11 @@ app.get('/api/manage/products', authMiddleware, managerMiddleware, async (req, r
       in_stock: items.filter((p) => p.in_stock).length,
       out_of_stock: items.filter((p) => !p.in_stock).length,
       sale: items.filter((p) => p.sale_price != null && p.sale_price < p.price).length,
+      paused: items.filter((p) => p.paused).length,
     };
     if (req.query.stock === 'in') items = items.filter((p) => p.in_stock);
     else if (req.query.stock === 'out') items = items.filter((p) => !p.in_stock);
+    if (req.query.paused === '1') items = items.filter((p) => p.paused);
     if (req.query.sale === '1') items = items.filter((p) => p.sale_price != null && p.sale_price < p.price);
     const total = items.length;
     return res.json({ items: items.slice(offset, offset + limit), total, counts });
@@ -2518,6 +2529,7 @@ app.post('/api/manage/products', authMiddleware, managerMiddleware, async (req, 
       sale_price: salePrice,
       stock,
       in_stock: stock != null ? stock > 0 : true,
+      paused: false,
       image_url: imageBuf ? '/api/images/' + id : null,
       wc_id: null,
       is_new: false,
@@ -2539,11 +2551,12 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
   try {
     const p = await store.getProduct(req.params.id);
     if (!p) return res.status(404).json({ error: 'product_not_found' });
-    const { sale_price, is_new, best_seller, sale_featured, price, option_prices, stock, option_stock, name, brand, category, note, sku, option_skus } = req.body || {};
+    const { sale_price, is_new, best_seller, sale_featured, paused, price, option_prices, stock, option_stock, name, brand, category, note, sku, option_skus } = req.body || {};
     const before = {
       price: p.price, sale_price: p.sale_price,
       stock: p.stock ?? null,
       best_seller: Boolean(p.best_seller), sale_featured: Boolean(p.sale_featured),
+      paused: Boolean(p.paused),
       name: p.name, brand: p.brand, category: p.category || '', note: p.note || '',
       sku: p.sku ?? null,
       options: Array.isArray(p.options) ? p.options.map((o) => ({ label: o.label, price: o.price, stock: o.stock ?? null, sku: o.sku ?? null })) : [],
@@ -2615,6 +2628,10 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
     if (is_new !== undefined) p.is_new = Boolean(is_new);
     if (best_seller !== undefined) p.best_seller = Boolean(best_seller);
     if (sale_featured !== undefined) p.sale_featured = Boolean(sale_featured);
+    // Paused (selling stopped): one tap in the catalog. syncInStock below
+    // flips in_stock off (and back on when unpaused) without touching the
+    // stock numbers, so nothing is lost by pausing.
+    if (paused !== undefined) p.paused = Boolean(paused);
     // SKU / barcode (fix-batch-51): editable — a product's barcode can
     // change while its name stays the same. Duplicates are refused.
     if (sku !== undefined) {
@@ -2653,6 +2670,7 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
     if ((before.stock ?? null) !== (p.stock ?? null)) changes.push(`stock: ${before.stock == null ? '—' : before.stock} → ${p.stock == null ? '—' : p.stock}`);
     if (before.best_seller !== Boolean(p.best_seller)) changes.push(`best seller: ${before.best_seller ? 'on' : 'off'} → ${p.best_seller ? 'on' : 'off'}`);
     if (before.sale_featured !== Boolean(p.sale_featured)) changes.push(`sale featured: ${before.sale_featured ? 'on' : 'off'} → ${p.sale_featured ? 'on' : 'off'}`);
+    if (before.paused !== Boolean(p.paused)) changes.push(`selling: ${before.paused ? 'paused' : 'on'} → ${p.paused ? 'paused' : 'on'}`);
     if ((before.sku ?? null) !== (p.sku ?? null)) changes.push(`sku: ${before.sku || '—'} → ${p.sku || '—'}`);
     if (Array.isArray(p.options)) {
       for (const o of p.options) {
