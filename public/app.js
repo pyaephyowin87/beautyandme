@@ -87,7 +87,7 @@ const I18N = {
     test: 'Test connection', preview: 'Preview', import: 'Import', confirm_import: 'Import လုပ်မှာ သေချာလား?',
     woo_disconnect: 'WooCommerce ဖြုတ်မယ်', confirm_disconnect: 'WooCommerce ချိတ်ဆက်မှုကို ဖြုတ်မှာ သေချာလား? ပြီးရင် Preview/Import လုပ်လို့ မရတော့ဘူး။', disconnected: 'WooCommerce ဖြုတ်ပြီးပါပြီ',
     qty: 'အရေအတွက်', stock_qty: 'Stock အရေအတွက်', price: 'ဈေး', sale_price: 'လျှော့ဈေး',
-    filter_all: 'အကုန်', filter_in_stock: 'Stock ရှိ', filter_out_stock: 'ကုန်ပြီ', filter_sale: 'လျှော့ဈေး', filter_paused: 'ရပ်ထားတယ်', selling: 'ရောင်းမယ်', paused: 'ရပ်ထားတယ်',
+    filter_all: 'အကုန်', filter_in_stock: 'Stock ရှိ', filter_out_stock: 'ကုန်ပြီ', filter_sale: 'လျှော့ဈေး', filter_paused: 'ရပ်ထားတယ်', filter_all_brands: 'Brand အကုန်', selling: 'ရောင်းမယ်', paused: 'ရပ်ထားတယ်',
     add_product: 'ပစ္စည်း အသစ် ထည့်မယ်', product_name: 'ပစ္စည်း နာမည်', new_brand: 'Brand အသစ်…', new_category: 'Category အသစ်…', category: 'Category', edit_product: 'ပစ္စည်း ပြင်မယ်', description: 'ဖော်ပြချက်',
     excel_export: 'Excel ထုတ်မယ်', excel_import: 'Excel သွင်းမယ်', excel_preview: 'Preview — ပြောင်းမယ့် အချက်တွေ', excel_apply: 'အပ်မယ်', excel_cancel: 'မလုပ်တော့ဘူး', excel_imported: 'Excel သွင်းပြီးပါပြီ', excel_no_changes: 'ပြောင်းစရာ မရှိပါ', excel_to_change: 'ပြောင်းမယ်', excel_skipped: 'ကျော်သွားတယ်', excel_reason_no_id: 'ID မရှိပါ', excel_reason_unknown_id: 'ID မသိပါ', excel_reason_invalid_price: 'ဈေး မမှန်ပါ', excel_reason_invalid_sale_price: 'လျှော့ဈေး မမှန်ပါ', excel_reason_invalid_stock: 'Stock မမှန်ပါ', excel_reason_option_price: 'Option ဈေး — app ထဲမှာ ပြင်ပါ', excel_reason_option_stock: 'Option stock — app ထဲမှာ ပြင်ပါ',
     add_option: 'Option ထည့်မယ်', option_label: 'Size / Shade', product_added: 'ပစ္စည်း အသစ် ထည့်ပြီးပြီ',
@@ -267,7 +267,7 @@ const I18N = {
     test: 'Test connection', preview: 'Preview', import: 'Import', confirm_import: 'Are you sure you want to run the import?',
     woo_disconnect: 'Disconnect WooCommerce', confirm_disconnect: 'Disconnect WooCommerce? Preview/Import will no longer work after this.', disconnected: 'WooCommerce disconnected',
     qty: 'Quantity', stock_qty: 'Stock qty', price: 'Price', sale_price: 'Sale price',
-    filter_all: 'All', filter_in_stock: 'In Stock', filter_out_stock: 'Sold Out', filter_sale: 'On Sale', filter_paused: 'Paused', selling: 'Selling', paused: 'Paused',
+    filter_all: 'All', filter_in_stock: 'In Stock', filter_out_stock: 'Sold Out', filter_sale: 'On Sale', filter_paused: 'Paused', filter_all_brands: 'All brands', selling: 'Selling', paused: 'Paused',
     add_product: 'Add Product', product_name: 'Product name', new_brand: 'New brand…', new_category: 'New category…', category: 'Category', edit_product: 'Edit product', description: 'Description',
     excel_export: 'Export Excel', excel_import: 'Import Excel', excel_preview: 'Preview — changes to apply', excel_apply: 'Apply', excel_cancel: 'Cancel', excel_imported: 'Excel import done', excel_no_changes: 'Nothing to change', excel_to_change: 'To change', excel_skipped: 'Skipped', excel_reason_no_id: 'No ID', excel_reason_unknown_id: 'Unknown ID', excel_reason_invalid_price: 'Invalid price', excel_reason_invalid_sale_price: 'Invalid sale price', excel_reason_invalid_stock: 'Invalid stock', excel_reason_option_price: 'Option price — change in the app', excel_reason_option_stock: 'Option stock — change in the app',
     add_option: 'Add option', option_label: 'Size / Shade', product_added: 'Product added',
@@ -2722,7 +2722,7 @@ async function renderManageDashboard(body) {
   }));
   await load();
 }
-let mgCatalog = { q: '', offset: 0, items: [] };
+let mgCatalog = { q: '', filter: 'all', brands: [], offset: 0, items: [] };
 // --- Brand / category rename (fix-batch-41) ---
 // Renames a brand (or stored category) on EVERY product that carries it.
 // The panel lists each value with its product count; the server applies the
@@ -2800,6 +2800,7 @@ async function renderManageCatalog(body) {
     '</div><input id="mgImportFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>' +
     '<div id="mgExcelPanel" style="margin-top:10px"></div>' +
     '<div id="mgRenamePanel" style="margin-top:12px"></div>' +
+    '<div class="chips" style="margin-top:10px" id="mgBrandChips"></div>' +
     '<div class="chips" style="margin-top:10px" id="mgFilterChips">' +
     '<button type="button" class="chip active" data-mgfilter="all">' + esc(t('filter_all')) + ' <span data-mgcount="all"></span></button>' +
     '<button type="button" class="chip" data-mgfilter="in">' + esc(t('filter_in_stock')) + ' <span data-mgcount="in_stock"></span></button>' +
@@ -2809,7 +2810,11 @@ async function renderManageCatalog(body) {
     '</div><div id="mgTableWrap" class="table-wrap" style="margin-top:12px"></div>' +
     '<div class="center" style="margin-top:12px"><button class="btn btn-outline" type="button" id="mgMoreBtn">' + esc(t('more')) + '</button></div>' +
     '<input id="mgPhotoInput" type="file" accept="image/*" hidden></div>';
-  mgCatalog = { q: '', filter: 'all', offset: 0, items: [] };
+  mgCatalog = { q: '', filter: 'all', brands: [], offset: 0, items: [] };
+  // Brand chips (fix-batch-67): multi-select — tap 2-3 brands and the
+  // list shows only those; the Excel export follows the same selection.
+  renderMgBrandChips();
+  loadBrands().then(renderMgBrandChips);
   const doSearch = () => {
     mgCatalog.q = $('#mgSearch').value.trim();
     mgCatalog.offset = 0; mgCatalog.items = [];
@@ -2853,7 +2858,10 @@ async function renderManageCatalog(body) {
   }
   $('#mgExportBtn').addEventListener('click', async () => {
     try {
-      const res = await fetch('/api/manage/products/export', { headers: { Authorization: 'Bearer ' + state.token } });
+      // Export follows the brand chips: selected brands only, or
+      // everything when nothing is selected (fix-batch-67).
+      const brandQ = (mgCatalog.brands && mgCatalog.brands.length) ? ('?brand=' + encodeURIComponent(mgCatalog.brands.join(','))) : '';
+      const res = await fetch('/api/manage/products/export' + brandQ, { headers: { Authorization: 'Bearer ' + state.token } });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const blob = await res.blob();
       const a = document.createElement('a');
@@ -3140,6 +3148,7 @@ async function loadMgCatalog(reset) {
   if (reset) { mgCatalog.offset = 0; mgCatalog.items = []; wrap.innerHTML = '<div class="loading">' + esc(t('loading')) + '</div>'; }
   const params = new URLSearchParams({ limit: String(PAGE), offset: String(mgCatalog.offset) });
   if (mgCatalog.q) params.set('q', mgCatalog.q);
+  if (mgCatalog.brands && mgCatalog.brands.length) params.set('brand', mgCatalog.brands.join(','));
   if (mgCatalog.filter === 'in' || mgCatalog.filter === 'out') params.set('stock', mgCatalog.filter);
   if (mgCatalog.filter === 'sale') params.set('sale', '1');
   if (mgCatalog.filter === 'paused') params.set('paused', '1');
@@ -3159,6 +3168,30 @@ async function loadMgCatalog(reset) {
   } catch (e) {
     if (reset) wrap.innerHTML = '<div class="error-box">' + esc(t('error_load')) + '</div>';
   }
+}
+// Brand chips for the catalog (fix-batch-67): multi-select, official 5
+// pinned first then A–Z (the /brands list, same as the shop front).
+// Tapping a brand toggles it; "Brand အကုန်" clears the selection. The
+// selection filters the list AND the Excel export — what you see is what
+// you export. Search + status chips still combine with it.
+function renderMgBrandChips() {
+  const wrap = $('#mgBrandChips');
+  if (!wrap) return;
+  const brands = state.brands || [];
+  const sel = mgCatalog.brands || [];
+  let html = '<button type="button" class="chip' + (sel.length ? '' : ' active') + '" data-mgbrand="">' + esc(t('filter_all_brands')) + '</button>';
+  html += brands.map((b) => '<button type="button" class="chip' + (sel.includes(b.name) ? ' active' : '') + '" data-mgbrand="' + esc(b.name) + '">' + esc(b.name) + (b.count != null ? ' (' + b.count + ')' : '') + '</button>').join('');
+  wrap.innerHTML = html;
+  $$('[data-mgbrand]', wrap).forEach((btn) => btn.addEventListener('click', () => {
+    const name = btn.dataset.mgbrand;
+    if (!name) mgCatalog.brands = [];
+    else {
+      const i = mgCatalog.brands.indexOf(name);
+      if (i >= 0) mgCatalog.brands.splice(i, 1); else mgCatalog.brands.push(name);
+    }
+    renderMgBrandChips();
+    loadMgCatalog(true);
+  }));
 }
 function paintMgCatalog() {
   const wrap = $('#mgTableWrap');
