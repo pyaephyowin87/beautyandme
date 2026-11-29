@@ -87,7 +87,7 @@ const I18N = {
     test: 'Test connection', preview: 'Preview', import: 'Import', confirm_import: 'Import လုပ်မှာ သေချာလား?',
     woo_disconnect: 'WooCommerce ဖြုတ်မယ်', confirm_disconnect: 'WooCommerce ချိတ်ဆက်မှုကို ဖြုတ်မှာ သေချာလား? ပြီးရင် Preview/Import လုပ်လို့ မရတော့ဘူး။', disconnected: 'WooCommerce ဖြုတ်ပြီးပါပြီ',
     qty: 'အရေအတွက်', stock_qty: 'Stock အရေအတွက်', price: 'ဈေး', sale_price: 'လျှော့ဈေး',
-    filter_all: 'အကုန်', filter_in_stock: 'Stock ရှိ', filter_out_stock: 'ကုန်ပြီ', filter_sale: 'လျှော့ဈေး',
+    filter_all: 'အကုန်', filter_in_stock: 'Stock ရှိ', filter_out_stock: 'ကုန်ပြီ', filter_sale: 'လျှော့ဈေး', filter_paused: 'ရပ်ထားတယ်', selling: 'ရောင်းမယ်', paused: 'ရပ်ထားတယ်',
     add_product: 'ပစ္စည်း အသစ် ထည့်မယ်', product_name: 'ပစ္စည်း နာမည်', new_brand: 'Brand အသစ်…', new_category: 'Category အသစ်…', category: 'Category', edit_product: 'ပစ္စည်း ပြင်မယ်', description: 'ဖော်ပြချက်',
     excel_export: 'Excel ထုတ်မယ်', excel_import: 'Excel သွင်းမယ်', excel_preview: 'Preview — ပြောင်းမယ့် အချက်တွေ', excel_apply: 'အပ်မယ်', excel_cancel: 'မလုပ်တော့ဘူး', excel_imported: 'Excel သွင်းပြီးပါပြီ', excel_no_changes: 'ပြောင်းစရာ မရှိပါ', excel_to_change: 'ပြောင်းမယ်', excel_skipped: 'ကျော်သွားတယ်', excel_reason_no_id: 'ID မရှိပါ', excel_reason_unknown_id: 'ID မသိပါ', excel_reason_invalid_price: 'ဈေး မမှန်ပါ', excel_reason_invalid_sale_price: 'လျှော့ဈေး မမှန်ပါ', excel_reason_invalid_stock: 'Stock မမှန်ပါ', excel_reason_option_price: 'Option ဈေး — app ထဲမှာ ပြင်ပါ', excel_reason_option_stock: 'Option stock — app ထဲမှာ ပြင်ပါ',
     add_option: 'Option ထည့်မယ်', option_label: 'Size / Shade', product_added: 'ပစ္စည်း အသစ် ထည့်ပြီးပြီ',
@@ -267,7 +267,7 @@ const I18N = {
     test: 'Test connection', preview: 'Preview', import: 'Import', confirm_import: 'Are you sure you want to run the import?',
     woo_disconnect: 'Disconnect WooCommerce', confirm_disconnect: 'Disconnect WooCommerce? Preview/Import will no longer work after this.', disconnected: 'WooCommerce disconnected',
     qty: 'Quantity', stock_qty: 'Stock qty', price: 'Price', sale_price: 'Sale price',
-    filter_all: 'All', filter_in_stock: 'In Stock', filter_out_stock: 'Sold Out', filter_sale: 'On Sale',
+    filter_all: 'All', filter_in_stock: 'In Stock', filter_out_stock: 'Sold Out', filter_sale: 'On Sale', filter_paused: 'Paused', selling: 'Selling', paused: 'Paused',
     add_product: 'Add Product', product_name: 'Product name', new_brand: 'New brand…', new_category: 'New category…', category: 'Category', edit_product: 'Edit product', description: 'Description',
     excel_export: 'Export Excel', excel_import: 'Import Excel', excel_preview: 'Preview — changes to apply', excel_apply: 'Apply', excel_cancel: 'Cancel', excel_imported: 'Excel import done', excel_no_changes: 'Nothing to change', excel_to_change: 'To change', excel_skipped: 'Skipped', excel_reason_no_id: 'No ID', excel_reason_unknown_id: 'Unknown ID', excel_reason_invalid_price: 'Invalid price', excel_reason_invalid_sale_price: 'Invalid sale price', excel_reason_invalid_stock: 'Invalid stock', excel_reason_option_price: 'Option price — change in the app', excel_reason_option_stock: 'Option stock — change in the app',
     add_option: 'Add option', option_label: 'Size / Shade', product_added: 'Product added',
@@ -2805,6 +2805,7 @@ async function renderManageCatalog(body) {
     '<button type="button" class="chip" data-mgfilter="in">' + esc(t('filter_in_stock')) + ' <span data-mgcount="in_stock"></span></button>' +
     '<button type="button" class="chip" data-mgfilter="out">' + esc(t('filter_out_stock')) + ' <span data-mgcount="out_of_stock"></span></button>' +
     '<button type="button" class="chip" data-mgfilter="sale">' + esc(t('filter_sale')) + ' <span data-mgcount="sale"></span></button>' +
+    '<button type="button" class="chip" data-mgfilter="paused">' + esc(t('filter_paused')) + ' <span data-mgcount="paused"></span></button>' +
     '</div><div id="mgTableWrap" class="table-wrap" style="margin-top:12px"></div>' +
     '<div class="center" style="margin-top:12px"><button class="btn btn-outline" type="button" id="mgMoreBtn">' + esc(t('more')) + '</button></div>' +
     '<input id="mgPhotoInput" type="file" accept="image/*" hidden></div>';
@@ -3141,6 +3142,7 @@ async function loadMgCatalog(reset) {
   if (mgCatalog.q) params.set('q', mgCatalog.q);
   if (mgCatalog.filter === 'in' || mgCatalog.filter === 'out') params.set('stock', mgCatalog.filter);
   if (mgCatalog.filter === 'sale') params.set('sale', '1');
+  if (mgCatalog.filter === 'paused') params.set('paused', '1');
   try {
     const data = await api('/manage/products?' + params.toString());
     const items = data.items || [];
@@ -3162,14 +3164,14 @@ function paintMgCatalog() {
   const wrap = $('#mgTableWrap');
   if (!wrap) return;
   if (!mgCatalog.items.length) { wrap.innerHTML = '<div class="empty">' + esc(t('empty')) + '</div>'; return; }
-  wrap.innerHTML = '<table class="mg-table"><thead><tr><th>' + esc(t('products')) + '</th><th>' + esc(t('price')) + '</th><th>' + esc(t('sale_price')) + '</th><th>' + esc(t('stock_qty')) + '</th><th>' + esc(t('sale_featured')) + '</th><th>' + esc(t('best_seller')) + '</th></tr></thead><tbody>' +
+  wrap.innerHTML = '<table class="mg-table"><thead><tr><th>' + esc(t('products')) + '</th><th>' + esc(t('price')) + '</th><th>' + esc(t('sale_price')) + '</th><th>' + esc(t('stock_qty')) + '</th><th>' + esc(t('selling')) + '</th><th>' + esc(t('sale_featured')) + '</th><th>' + esc(t('best_seller')) + '</th></tr></thead><tbody>' +
     mgCatalog.items.map((p) =>
       '<tr><td><div style="display:flex;gap:8px;align-items:flex-start">' +
       '<div data-photo="' + esc(String(p.id)) + '" title="' + esc(p.image_url ? t('change_photo') : t('add_photo')) + '" style="flex:none;cursor:pointer">' +
       (p.image_url
         ? '<img src="' + esc(p.image_url) + '" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block">'
         : '<span style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:1.5px dashed var(--line);border-radius:8px;color:var(--muted);font-size:22px;line-height:1">+</span>') +
-      '</div><div style="min-width:0"><strong>' + esc(p.name) + '</strong><br><span style="color:var(--muted);font-size:12px">' + esc(p.brand || '') + '</span>' +
+      '</div><div style="min-width:0"><strong>' + esc(p.name) + '</strong>' + (p.paused ? ' <span style="background:#FDECEA;color:#C62828;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700">' + esc(t('paused')) + '</span>' : '') + '<br><span style="color:var(--muted);font-size:12px">' + esc(p.brand || '') + '</span>' +
       ' <button type="button" data-edit="' + esc(String(p.id)) + '" style="border:0;background:none;color:var(--accent);font-size:12px;padding:0 2px;cursor:pointer">✏️ ' + esc(t('edit_product')) + '</button>' +
       (p.image_url ? ' <button type="button" data-rmphoto="' + esc(String(p.id)) + '" title="' + esc(t('remove_photo')) + '" style="border:0;background:none;color:var(--muted);font-size:13px;padding:0 2px">✕</button>' : '') +
       (Array.isArray(p.options) && p.options.length ? '' :
@@ -3193,6 +3195,11 @@ function paintMgCatalog() {
         ? '<strong>' + esc(String(p.options.every((o) => o.stock == null) ? '—' : p.options.reduce((a, o) => a + (o.stock || 0), 0))) + '</strong>'
         // Empty = not managed on the website (today's behaviour); 0 = sold out.
         : '<input type="number" min="0" step="1" value="' + (p.stock != null ? p.stock : '') + '" placeholder="—" data-stock="' + esc(String(p.id)) + '" style="width:76px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">') + '</td>' +
+      // Selling switch (fix-batch-66): ON = selling, OFF = paused. Pausing
+      // overrides stock — the product reads sold out to customers and
+      // cannot be ordered — but the stock number stays untouched, so
+      // unpausing restores it. One tap, no edit form.
+      '<td data-label="' + esc(t('selling')) + '"><button type="button" class="toggle' + (p.paused ? '' : ' on') + '" data-tgl="paused" data-id="' + esc(String(p.id)) + '" aria-label="' + esc(t('selling')) + '"></button></td>' +
       '<td data-label="' + esc(t('sale_featured')) + '"><button type="button" class="toggle' + (p.sale_featured ? ' on' : '') + '" data-tgl="sale_featured" data-id="' + esc(String(p.id)) + '" aria-label="' + esc(t('sale_featured')) + '"></button></td>' +
       '<td data-label="' + esc(t('best_seller')) + '"><button type="button" class="toggle' + (p.best_seller ? ' on' : '') + '" data-tgl="best_seller" data-id="' + esc(String(p.id)) + '" aria-label="' + esc(t('best_seller')) + '"></button></td>' +
       '</tr>').join('') + '</tbody></table>';
@@ -3265,9 +3272,17 @@ function paintMgCatalog() {
     btn.addEventListener('click', async () => {
       const field = btn.dataset.tgl;
       const on = !btn.classList.contains('on');
+      // The selling switch reads the other way round: ON = selling, so the
+      // stored flag (paused) is the opposite of the switch position.
+      const val = field === 'paused' ? !on : on;
       try {
-        await api('/manage/products/' + encodeURIComponent(btn.dataset.id), { method: 'PATCH', body: JSON.stringify({ [field]: on }) });
+        await api('/manage/products/' + encodeURIComponent(btn.dataset.id), { method: 'PATCH', body: JSON.stringify({ [field]: val }) });
         btn.classList.toggle('on', on);
+        // Pausing also flips the red tag in the row, so repaint it.
+        if (field === 'paused') {
+          const item = mgCatalog.items.find((x) => String(x.id) === btn.dataset.id);
+          if (item) { item.paused = val; paintMgCatalog(); }
+        }
       } catch (e) { toast(t('error_load')); }
     });
   });
