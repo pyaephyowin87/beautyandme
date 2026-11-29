@@ -391,6 +391,11 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .cp-date-row input[type=datetime-local]{font-size:13px}
 
 /* ---------- Notifications inbox (fix-batch-30) ---------- */
+/* fix-batch-73: header controls were three different heights (Pyae, 2026-11-29)
+   — bell ~40px, lang pill ~44px, name+VIP pill ~47px. Unify all three at 40px. */
+#notifBell{width:40px;height:40px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+#langToggle,#authBtn{height:40px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center}
+#authBtn .vip-badge{font-size:10px;padding:2px 6px}
 .notif-bell{position:relative;padding:10px 12px}
 .notif-bell svg{display:block}
 .notif-bell .nav-badge{top:-6px;right:-6px}
