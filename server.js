@@ -2426,6 +2426,14 @@ app.get('/api/manage/products', authMiddleware, managerMiddleware, async (req, r
         return keywords.every((k) => hay.includes(k));
       });
     }
+    // Brand filter (fix-batch-67): comma-separated brand names, exact
+    // match ignoring case/spacing. Applied BEFORE the counts, like the
+    // search, so the status chips show counts within the selected brands.
+    const brandNames = String(req.query.brand || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (brandNames.length) {
+      const wanted = new Set(brandNames.map((b) => normName(b)));
+      items = items.filter((p) => wanted.has(normName(p.brand || '')));
+    }
     // Counts are computed on the search result, BEFORE the status filter,
     // so the chips show how many match the current search.
     const counts = {
@@ -2711,9 +2719,16 @@ const XLSX = require('xlsx');
 // applied; apply (?dry_run=0) re-reads the file against current data.
 const CATALOG_XLSX_COLUMNS = ['ID', 'Name', 'Brand', 'Price', 'Sale Price', 'Stock Qty'];
 
-app.get('/api/manage/products/export', authMiddleware, managerMiddleware, async (_req, res, next) => {
+app.get('/api/manage/products/export', authMiddleware, managerMiddleware, async (req, res, next) => {
   try {
-    const products = await store.listProducts();
+    let products = await store.listProducts();
+    // Brand filter (fix-batch-67): same rule as the catalog list — only
+    // the selected brands export. No brand = everything, as before.
+    const brandNames = String(req.query.brand || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (brandNames.length) {
+      const wanted = new Set(brandNames.map((b) => normName(b)));
+      products = products.filter((p) => wanted.has(normName(p.brand || '')));
+    }
     // Option products keep price/stock per option, so those cells stay
     // blank here (edit them in the app) — a round-trip of an untouched
     // export must import as zero changes and zero skips.
@@ -2747,8 +2762,15 @@ app.get('/api/manage/products/export', authMiddleware, managerMiddleware, async 
     XLSX.utils.book_append_sheet(wb, readme, 'Read me');
     const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
     const stamp = new Date().toISOString().slice(0, 10);
+    // The file name carries the brands (up to 3, then just the count), so
+    // a COSRX export can never be mistaken for the full catalog.
+    const brandTag = brandNames.length
+      ? '-' + (brandNames.length <= 3
+        ? brandNames.map((b) => String(b).replace(/[^A-Za-z0-9._-]/g, '')).filter(Boolean).join('-')
+        : brandNames.length + 'brands')
+      : '';
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="beauty-me-catalog-${stamp}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="beauty-me-catalog${brandTag}-${stamp}.xlsx"`);
     return res.send(buf);
   } catch (err) { return next(err); }
 });
