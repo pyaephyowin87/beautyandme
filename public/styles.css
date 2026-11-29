@@ -20,6 +20,9 @@ button{font-family:inherit;cursor:pointer}
 input,select,textarea{font-family:inherit;font-size:16px}
 a{color:var(--purple)}
 h1,h2,h3{margin:0}
+/* fix-batch-72: home "Show more" button was stuck to the product grid
+   (Pyae, 2026-11-29) — give it breathing room above and below. */
+#homeMoreWrap{margin:24px 0 16px}
 .center{text-align:center}
 .hidden{display:none!important}
 [hidden]{display:none!important}
