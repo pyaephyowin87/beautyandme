@@ -40,7 +40,12 @@ const MANAGER_PHONE = '095117366';
 const SHOP_PHONE = '09765117366';
 const OFFICIAL_BRANDS = ['COSRX', 'ANUA', 'KUNDAL', 'P.CALM', 'BEBREEZE'];
 
-app.use(express.json({ limit: '3mb' }));
+// fix-batch-81: 3mb → 10mb. A full-resolution phone photo sent as a
+// base64 data URL is ~1.37x the file size, so a 3MB camera shot blew the
+// old 3mb JSON limit and the order failed with 413 "request entity too
+// large". The client now compresses the screenshot first (downscaleImage,
+// max 1280px) — this 10mb is only a safety net, never the real fix.
+app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------- helpers ----------
@@ -3752,6 +3757,14 @@ app.get('/', (_req, res) => {
 // ---------- errors & startup ----------
 
 app.use((err, _req, res, _next) => {
+  // fix-batch-81: a body bigger than the JSON limit (entity.too.large)
+  // must come back as a clean 413 JSON error the client can translate —
+  // before this, the raw err.message ("request entity too large") leaked
+  // straight onto the checkout page. Everything else keeps the old
+  // behaviour (500 + message).
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'payload_too_large' });
+  }
   console.error(err);
   return res.status(500).json({ error: err.message || 'server_error' });
 });
