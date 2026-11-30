@@ -352,12 +352,15 @@ async function notifyStaffOfOrder(order) {
     if (!staffByPhone.size) return;
     const total = Number(order.total).toLocaleString('en-US');
     const invalid = [];
+    // fix-batch-79 item 3: the customer note rides along on the staff
+    // push, so the voucher cutter sees it before even opening the order.
+    const noteBit = order.note ? ` — 📝 ${String(order.note).slice(0, 60)}` : '';
     for (const [phone, phoneTokens] of staffByPhone) {
       let badge;
       try { badge = await store.unreadCountForPhone(phone); } catch (e) { badge = undefined; }
       const result = await push.sendToStaff(phoneTokens, {
         title: 'Order အသစ်',
-        body: `${order.id} — ${total} Ks`,
+        body: `${order.id} — ${total} Ks${noteBit}`,
         data: { order_id: String(order.id), type: 'new_order' },
         badge,
       });
@@ -403,10 +406,13 @@ async function createInboxRow(targetPhone, kind, title, body, orderId) {
 async function notifyOrderInbox(order) {
   try {
     const total = Number(order.total).toLocaleString('en-US');
+    // fix-batch-79 item 3: the customer note rides along on the staff
+    // inbox row too (same reason as the push above).
+    const noteBit = order.note ? ` — 📝 ${String(order.note).slice(0, 60)}` : '';
     const staffPhones = await staffPhonesSet();
     for (const phone of staffPhones) {
       try {
-        await createInboxRow(phone, 'new_order', 'Order အသစ်', `${order.id} — ${total} Ks`, order.id);
+        await createInboxRow(phone, 'new_order', 'Order အသစ်', `${order.id} — ${total} Ks${noteBit}`, order.id);
       } catch (e) { console.error('[notif] staff inbox row failed', e && e.message); }
     }
     const custPhone = order.customer && order.customer.phone ? normalizePhone(order.customer.phone) : '';
@@ -1470,7 +1476,7 @@ function applyStockChange(byId, items, dir) {
 app.post('/api/orders', optionalAuth, async (req, res, next) => {
   try {
     const body = req.body || {};
-    const { items, customer, delivery, payment, coupon_code } = body;
+    const { items, customer, delivery, payment, coupon_code, note } = body;
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'items_required' });
     }
@@ -1495,6 +1501,11 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     if (paymentMethod === 'transfer' && !payment.screenshot_data) {
       return res.status(400).json({ error: 'screenshot_required' });
     }
+    // fix-batch-79 item 3: per-order customer note (optional, max 200
+    // chars). Stored on the order and shown to staff — never saved to
+    // the account, and never changes already-placed orders.
+    const cleanNote = note == null ? '' : String(note).trim();
+    if (cleanNote.length > 200) return res.status(400).json({ error: 'invalid_note' });
 
     // Resolve items against server-side POS prices. Never trust client prices.
     const products = await store.listProducts();
@@ -1617,6 +1628,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
       delivery: { method: deliveryMethod, fee: deliveryFee, note: deliveryNote(deliveryMethod, deliveryFee) },
       payment: { method: paymentMethod, account: payment.account || null },
       coupon_code: coupon ? coupon.code : null,
+      note: cleanNote,
       pos_voucher: null,
       screenshot_path: screenshotPath,
       user_id: req.user ? req.user.id : null,
@@ -1632,6 +1644,25 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     order.stock_adjusted = stockTouched > 0;
     for (const p of [...new Set(loadedProducts)]) await store.saveProduct(p);
     await store.saveOrder(order);
+    // fix-batch-79 item 2: remember the checkout address on the
+    // customer's account. Before this the address only lived in the
+    // browser's localStorage, so it vanished on another device (or a
+    // cleared WebView) and the customer had to type it again every
+    // time — that is what Pyae was seeing. Only when logged in AND the
+    // order's phone is the account's own phone (never save an address
+    // typed for someone else), and only when it actually changed.
+    // Placed orders keep their order-time address; this only changes
+    // future checkouts. Wrapped so a save failure can never fail the
+    // order itself.
+    try {
+      if (req.user && normalizePhone(customer.phone) === normalizePhone(req.user.phone)) {
+        const newAddr = String(customer.address || '').trim();
+        if (newAddr && newAddr.length <= 500 && newAddr !== (req.user.address || '')) {
+          req.user.address = newAddr;
+          await store.saveUser(req.user);
+        }
+      }
+    } catch (e) { console.error('[order] address remember failed', e && e.message); }
     // First entry in this voucher's history: who placed it, for how much.
     await logActivity({ user: { phone: custPhone, name: String(customer.name).trim() } }, 'order_create', 'order', orderId, `order placed — ${order.total} Ks (${orderItems.length} item${orderItems.length > 1 ? 's' : ''})`);
     // Inbox rows first (fix-batch-30), then the staff push (fix-batch-29),
