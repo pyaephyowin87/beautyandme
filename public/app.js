@@ -444,22 +444,31 @@ function saveCoupon() {
 // and Pyae had to tap twice. api() now retries transient failures itself:
 // up to 4 attempts, 25s per attempt, backoff 3s/6s/10s. It retries network
 // errors and 502/503/504 only — never 4xx (400/401/429 are real answers).
-// POSTs are retried only when the failure proves the app never ran the
-// handler (proxy 502/503/504, or a connection that failed fast); a POST that
-// hung until the per-attempt timeout is NOT retried, so an order can never
-// be placed twice by a retry. While retrying, a toast tells the user the
-// server is waking up instead of showing an error.
+// fix-batch-83: POSTs were never retried after a timeout abort, so an order
+// could never be placed twice. That caution is right for orders — but it
+// left every other mutation (DELETE, PUT/PATCH edits) failing on the first
+// tap whenever the server was asleep. So a call may now pass
+// { idempotent: true } when re-applying the exact same request is harmless
+// (a DELETE, a PUT/POST that sets explicit values, a pure computation, or
+// an upsert keyed on the same token). Idempotent calls also retry after a
+// timeout abort. A DELETE that re-runs returns 404 (already gone) — for an
+// idempotent DELETE that IS the desired end state, so it is returned as
+// success instead of an error. Calls that create a new record, send mail /
+// a push, extend a counter (VIP extend), or consume a rate-limit attempt
+// must NEVER be marked idempotent. While retrying, a toast tells the user
+// the server is waking up instead of showing an error.
 const API_RETRY = { attempts: 4, timeoutMs: 25000, delays: [3000, 6000, 10000] };
 async function api(path, opts) {
   const o = Object.assign({ headers: {} }, opts || {});
   o.headers['Content-Type'] = 'application/json';
   if (state.token) o.headers['Authorization'] = 'Bearer ' + state.token;
   const method = (o.method || 'GET').toUpperCase();
+  const idempotent = o.idempotent === true;
   const timeoutMs = o.timeoutMs || API_RETRY.timeoutMs;
   const delays = o.retryDelays || API_RETRY.delays;
   const maxAttempts = o.retryAttempts || API_RETRY.attempts;
   const fo = Object.assign({}, o);
-  delete fo.timeoutMs; delete fo.retryDelays; delete fo.retryAttempts;
+  delete fo.timeoutMs; delete fo.retryDelays; delete fo.retryAttempts; delete fo.idempotent;
   let lastErr = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const started = Date.now();
@@ -471,6 +480,13 @@ async function api(path, opts) {
       let data = null;
       try { data = await res.json(); } catch (e) { data = null; }
       if (!res.ok) {
+        // fix-batch-83: an idempotent DELETE that finds nothing left to
+        // delete means the delete already happened (e.g. the first attempt
+        // ran, then the response was lost while the server woke up) — the
+        // record is gone, which is exactly what the user asked for.
+        if (idempotent && method === 'DELETE' && res.status === 404) {
+          return { ok: true, already_gone: true };
+        }
         const err = new Error((data && data.error) || ('HTTP ' + res.status));
         err.status = res.status;
         err.data = data;
@@ -485,16 +501,18 @@ async function api(path, opts) {
     } catch (e) {
       clearTimeout(timer);
       if (e.status) throw e; // real HTTP error (4xx, or 5xx after last attempt)
-      // Network error / abort: retry unless this was a POST that may already
-      // have reached the server, or attempts are exhausted. A timeout abort
-      // means we waited the whole attempt with no response — the request may
-      // have run — so POSTs never retry after an abort, however short the
-      // timeout was. A fast connection failure (refused/reset before any
-      // data could be sent) is safe to retry even for POSTs.
+      // Network error / abort: retry unless this was a non-idempotent
+      // mutation that may already have reached the server, or attempts are
+      // exhausted. A timeout abort means we waited the whole attempt with
+      // no response — the request may have run — so non-idempotent POSTs
+      // never retry after an abort, however short the timeout was. A fast
+      // connection failure (refused/reset before any data could be sent) is
+      // safe to retry even for them. Idempotent calls are safe to retry
+      // after any abort: re-applying the same request changes nothing.
       const elapsed = Date.now() - started;
       const timedOut = e.name === 'AbortError';
       const fastFail = !timedOut && elapsed < 3000;
-      const safeToRetry = method === 'GET' || fastFail;
+      const safeToRetry = method === 'GET' || fastFail || idempotent;
       lastErr = e;
       if (!safeToRetry || attempt >= maxAttempts) throw e;
       toast(t('server_waking'));
@@ -629,7 +647,7 @@ async function doRefreshVipPreview() {
   const seq = ++vipPreviewSeq;
   if (!state.user || state.coupon || !state.cart.length) { state.vipPreview = null; paintVipRow(); return; }
   try {
-    const res = await api('/vip/preview', { method: 'POST', body: JSON.stringify({ items: state.cart.map((i) => ({ product_id: i.product_id, qty: i.qty, option_label: i.option_label || undefined })) }) });
+    const res = await api('/vip/preview', { method: 'POST', body: JSON.stringify({ items: state.cart.map((i) => ({ product_id: i.product_id, qty: i.qty, option_label: i.option_label || undefined })) }), idempotent: true });
     if (seq !== vipPreviewSeq) return;
     state.vipPreview = (res && res.valid) ? { discount: res.discount, pct: res.pct } : null;
   } catch (e) { if (seq === vipPreviewSeq) state.vipPreview = null; }
@@ -1275,7 +1293,7 @@ async function applyCoupon() {
   };
   try {
     const phone = (state.user && state.user.phone) || (state.coForm && state.coForm.phone) || '';
-    const res = await api('/coupons/validate', { method: 'POST', body: JSON.stringify({ code: code, items: state.cart.map((i) => ({ product_id: i.product_id, qty: i.qty })), phone: phone }) });
+    const res = await api('/coupons/validate', { method: 'POST', body: JSON.stringify({ code: code, items: state.cart.map((i) => ({ product_id: i.product_id, qty: i.qty })), phone: phone }), idempotent: true });
     if (res.valid) {
       state.coupon = { code: res.code || code, type: res.type, value: res.value, brands: res.brands || [], products: res.products || [] };
       saveCoupon();
@@ -1675,7 +1693,7 @@ async function submitAuth() {
     const body = authMode === 'register'
       ? { name: name, phone: phone, password: password, email: email || null, bm_hp: ($('#authHp') ? $('#authHp').value : '') }
       : { phone: phone, password: password };
-    const res = await api(path, { method: 'POST', body: JSON.stringify(body) });
+    const res = await api(path, { method: 'POST', body: JSON.stringify(body), idempotent: authMode === 'login' });
     if (res.token) {
       state.token = res.token;
       localStorage.setItem('bm_token', res.token);
@@ -2136,7 +2154,7 @@ async function saveAccountEmail() {
   try {
     // Email first (same rules as before); if it fails, the address is not
     // saved either, so one tap has one clear outcome.
-    const res = await api('/me/email', { method: 'POST', body: JSON.stringify({ email }) });
+    const res = await api('/me/email', { method: 'POST', body: JSON.stringify({ email }), idempotent: true });
     state.user = res.user || state.user;
   } catch (e) {
     const code = e.data && e.data.error;
@@ -2147,7 +2165,7 @@ async function saveAccountEmail() {
     return;
   }
   try {
-    const res2 = await api('/me/address', { method: 'POST', body: JSON.stringify({ address }) });
+    const res2 = await api('/me/address', { method: 'POST', body: JSON.stringify({ address }), idempotent: true });
     state.user = res2.user || state.user;
   } catch (e) {
     const code = e.data && e.data.error;
@@ -2462,7 +2480,7 @@ async function openAdminOrder(id) {
     if (posSaveBtn) posSaveBtn.addEventListener('click', async () => {
       const note = $('#adminPosNote');
       try {
-        const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/pos-voucher', { method: 'PATCH', body: JSON.stringify({ pos_voucher: posInput ? posInput.value : '' }) });
+        const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/pos-voucher', { method: 'PATCH', body: JSON.stringify({ pos_voucher: posInput ? posInput.value : '' }), idempotent: true });
         o.pos_voucher = res.order ? res.order.pos_voucher : (posInput ? posInput.value.trim() : '');
         if (note) note.textContent = t('saved');
         toast(t('saved'));
@@ -2509,7 +2527,7 @@ async function openAdminOrder(id) {
         const code = couponSel.value;
         if (!code) { if (couponNote()) couponNote().textContent = t('coupon_invalid'); return; }
         try {
-          const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/coupon', { method: 'PATCH', body: JSON.stringify({ coupon_code: code }) });
+          const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/coupon', { method: 'PATCH', body: JSON.stringify({ coupon_code: code }), idempotent: true });
           await showCouponResult(res);
         } catch (e) {
           if (couponNote()) couponNote().textContent = t(couponErrorKey(e));
@@ -2518,14 +2536,14 @@ async function openAdminOrder(id) {
       const remBtn = $('#adminCouponRemove');
       if (remBtn) remBtn.addEventListener('click', async () => {
         try {
-          const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/coupon', { method: 'PATCH', body: JSON.stringify({ coupon_code: null }) });
+          const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/coupon', { method: 'PATCH', body: JSON.stringify({ coupon_code: null }), idempotent: true });
           await showCouponResult(res);
         } catch (e) { if (couponNote()) couponNote().textContent = t(e && e.message === 'order_locked' ? 'order_locked' : 'error_load'); }
       });
     }
     $$('[data-mgstatus]').forEach((btn) => btn.addEventListener('click', async () => {
       try {
-        const res = await api('/manage/orders/' + encodeURIComponent(o.id), { method: 'PATCH', body: JSON.stringify({ status: btn.dataset.mgstatus }) });
+        const res = await api('/manage/orders/' + encodeURIComponent(o.id), { method: 'PATCH', body: JSON.stringify({ status: btn.dataset.mgstatus }), idempotent: true });
         const pill = $('#adminOrderPill');
         if (pill) pill.textContent = statusLabel(res.order.status);
         $$('[data-mgstatus]').forEach((b) => {
@@ -2611,7 +2629,7 @@ function renderAdminOrderEdit(o) {
       if (!editItems.length) { toast(t('no_items')); return; }
       const note = $('#adminEditNote');
       try {
-        const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/items', { method: 'PATCH', body: JSON.stringify({ items: editItems.map((it) => ({ product_id: it.product_id, qty: it.qty, option_label: it.option_label || undefined })) }) });
+        const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/items', { method: 'PATCH', body: JSON.stringify({ items: editItems.map((it) => ({ product_id: it.product_id, qty: it.qty, option_label: it.option_label || undefined })) }), idempotent: true });
         const diff = res.new_total - res.old_total;
         loadMgOrders(true);
         await openAdminOrder(o.id);
@@ -2727,7 +2745,7 @@ async function loadMgStaff() {
         : '<div class="empty">' + esc(t('no_users')) + '</div>');
     $$('[data-mgdelstaff]', wrap).forEach((b) => b.addEventListener('click', async () => {
       try {
-        await api('/manage/sale-staff/' + encodeURIComponent(b.dataset.mgdelstaff), { method: 'DELETE' });
+        await api('/manage/sale-staff/' + encodeURIComponent(b.dataset.mgdelstaff), { method: 'DELETE', idempotent: true });
         toast(t('deleted'));
         loadMgStaff();
         loadMgUsers(true);
@@ -2749,7 +2767,7 @@ async function loadMgManagers() {
         : '<div class="empty">' + esc(t('no_users')) + '</div>');
     $$('[data-mgdel]', wrap).forEach((b) => b.addEventListener('click', async () => {
       try {
-        await api('/manage/managers/' + encodeURIComponent(b.dataset.mgdel), { method: 'DELETE' });
+        await api('/manage/managers/' + encodeURIComponent(b.dataset.mgdel), { method: 'DELETE', idempotent: true });
         toast(t('deleted'));
         loadMgManagers();
         loadMgUsers(true);
@@ -2869,7 +2887,7 @@ async function loadMgUsers(reset) {
       const val = inp ? inp.value.trim() : '';
       if (val.length < 4) { toast(t('password_too_short')); return; }
       try {
-        await api('/manage/users/' + encodeURIComponent(b.dataset.pwsave) + '/password', { method: 'PATCH', body: JSON.stringify({ password: val }) });
+        await api('/manage/users/' + encodeURIComponent(b.dataset.pwsave) + '/password', { method: 'PATCH', body: JSON.stringify({ password: val }), idempotent: true });
         toast(t('password_changed'));
         if (form) form.hidden = true;
         if (inp) inp.value = '';
@@ -2888,7 +2906,7 @@ async function loadMgUsers(reset) {
       const val = inp ? inp.value.trim() : '';
       if (!val) { toast(t('name_empty')); return; }
       try {
-        await api('/manage/users/' + encodeURIComponent(b.dataset.namesave) + '/name', { method: 'PATCH', body: JSON.stringify({ name: val }) });
+        await api('/manage/users/' + encodeURIComponent(b.dataset.namesave) + '/name', { method: 'PATCH', body: JSON.stringify({ name: val }), idempotent: true });
         toast(t('name_updated'));
         loadMgUsers(true);
       } catch (e) { toast(e.status === 403 ? t('owner_only') : t('error_load')); }
@@ -2899,7 +2917,7 @@ async function loadMgUsers(reset) {
     $$('[data-mguserdel]', wrap).forEach((b) => b.addEventListener('click', async () => {
       if (!window.confirm(t('user_delete_confirm') + ' — ' + b.dataset.mguserdel + '?')) return;
       try {
-        await api('/manage/users/' + encodeURIComponent(b.dataset.mguserdel), { method: 'DELETE' });
+        await api('/manage/users/' + encodeURIComponent(b.dataset.mguserdel), { method: 'DELETE', idempotent: true });
         toast(t('user_deleted'));
         loadMgUsers(true);
       } catch (e) {
@@ -2919,7 +2937,7 @@ async function loadMgUsers(reset) {
       if (!makeVip) {
         if (!window.confirm(t('vip_revoke') + ' — ' + b.dataset.vipgrant + '?')) return;
         try {
-          await api('/manage/users/' + encodeURIComponent(b.dataset.vipgrant) + '/vip', { method: 'PATCH', body: JSON.stringify({ is_vip: false }) });
+          await api('/manage/users/' + encodeURIComponent(b.dataset.vipgrant) + '/vip', { method: 'PATCH', body: JSON.stringify({ is_vip: false }), idempotent: true });
           toast(t('saved'));
           loadMgUsers(true);
         } catch (e) { toast(t('error_load')); }
@@ -2963,7 +2981,7 @@ async function loadMgUsers(reset) {
       if (!vipValidDateStr(v)) { toast(t('vip_invalid_date')); return; }
       const isGrant = form && form.dataset.vipexpirymode === 'grant';
       try {
-        await api('/manage/users/' + encodeURIComponent(phone) + '/vip', { method: 'PATCH', body: JSON.stringify(isGrant ? { is_vip: true, vip_until: v } : { vip_until: v }) });
+        await api('/manage/users/' + encodeURIComponent(phone) + '/vip', { method: 'PATCH', body: JSON.stringify(isGrant ? { is_vip: true, vip_until: v } : { vip_until: v }), idempotent: true });
         toast(t(isGrant ? 'vip_granted' : 'vip_expiry_updated'));
         loadMgUsers(true);
       } catch (e) { toast(t('error_load')); }
@@ -2972,14 +2990,14 @@ async function loadMgUsers(reset) {
       const inp = wrap.querySelector('[data-vipbday="' + b.dataset.vipbdaysave + '"]');
       const val = inp ? inp.value.trim() : '';
       try {
-        await api('/manage/users/' + encodeURIComponent(b.dataset.vipbdaysave) + '/vip', { method: 'PATCH', body: JSON.stringify({ vip_birthday: val || null }) });
+        await api('/manage/users/' + encodeURIComponent(b.dataset.vipbdaysave) + '/vip', { method: 'PATCH', body: JSON.stringify({ vip_birthday: val || null }), idempotent: true });
         toast(t('saved'));
         loadMgUsers(true);
       } catch (e) { toast(t('error_load')); }
     }));
     $$('[data-mgmgr]', wrap).forEach((b) => b.addEventListener('click', async () => {
       try {
-        if (b.dataset.ismgr === '1') await api('/manage/managers/' + encodeURIComponent(b.dataset.mgmgr), { method: 'DELETE' });
+        if (b.dataset.ismgr === '1') await api('/manage/managers/' + encodeURIComponent(b.dataset.mgmgr), { method: 'DELETE', idempotent: true });
         else await api('/manage/managers', { method: 'POST', body: JSON.stringify({ phone: b.dataset.mgmgr }) });
         toast(t('saved'));
         loadMgManagers();
@@ -2988,7 +3006,7 @@ async function loadMgUsers(reset) {
     }));
     $$('[data-mgstaff]', wrap).forEach((b) => b.addEventListener('click', async () => {
       try {
-        if (b.dataset.isstaff === '1') await api('/manage/sale-staff/' + encodeURIComponent(b.dataset.mgstaff), { method: 'DELETE' });
+        if (b.dataset.isstaff === '1') await api('/manage/sale-staff/' + encodeURIComponent(b.dataset.mgstaff), { method: 'DELETE', idempotent: true });
         else await api('/manage/sale-staff', { method: 'POST', body: JSON.stringify({ phone: b.dataset.mgstaff }) });
         toast(t('saved'));
         loadMgStaff();
@@ -3279,7 +3297,7 @@ async function renderManageCatalog(body) {
     if (!file || !pid) return;
     try {
       const dataUrl = await downscaleImage(file);
-      const res = await api('/manage/products/' + encodeURIComponent(pid) + '/image', { method: 'POST', body: JSON.stringify({ image_data: dataUrl }) });
+      const res = await api('/manage/products/' + encodeURIComponent(pid) + '/image', { method: 'POST', body: JSON.stringify({ image_data: dataUrl }), idempotent: true });
       const item = mgCatalog.items.find((x) => String(x.id) === pid);
       if (item) item.image_url = res.image_url || dataUrl;
       paintMgCatalog();
@@ -3514,7 +3532,7 @@ async function openEditProduct(id) {
     if (!name || !brand) { err.textContent = t('fill_all'); err.hidden = false; return; }
     const btn = $('#epSubmit'); btn.disabled = true;
     try {
-      const updated = await api('/manage/products/' + encodeURIComponent(p.id), { method: 'PATCH', body: JSON.stringify({ name, brand, category, note }) });
+      const updated = await api('/manage/products/' + encodeURIComponent(p.id), { method: 'PATCH', body: JSON.stringify({ name, brand, category, note }), idempotent: true });
       Object.assign(p, updated);
       paintMgCatalog();
       closeOverlay('#addProductOverlay', '#addProductModal');
@@ -3633,7 +3651,7 @@ function paintMgCatalog() {
     inp.addEventListener('change', async () => {
       const val = inp.value === '' ? null : Number(inp.value);
       try {
-        await api('/manage/products/' + encodeURIComponent(inp.dataset.sale), { method: 'PATCH', body: JSON.stringify({ sale_price: val }) });
+        await api('/manage/products/' + encodeURIComponent(inp.dataset.sale), { method: 'PATCH', body: JSON.stringify({ sale_price: val }), idempotent: true });
         toast(t('saved'));
       } catch (e) { toast(t('error_load')); }
     });
@@ -3646,7 +3664,7 @@ function paintMgCatalog() {
       const val = Number(inp.value);
       if (!val || val <= 0) { toast(t('error_load')); paintMgCatalog(); return; }
       try {
-        await api('/manage/products/' + encodeURIComponent(inp.dataset.price), { method: 'PATCH', body: JSON.stringify({ price: val }) });
+        await api('/manage/products/' + encodeURIComponent(inp.dataset.price), { method: 'PATCH', body: JSON.stringify({ price: val }), idempotent: true });
         const item = mgCatalog.items.find((x) => String(x.id) === inp.dataset.price);
         if (item) item.price = val;
         paintMgCatalog();
@@ -3659,7 +3677,7 @@ function paintMgCatalog() {
       const val = Number(inp.value);
       if (!val || val <= 0) { toast(t('error_load')); paintMgCatalog(); return; }
       try {
-        const updated = await api('/manage/products/' + encodeURIComponent(inp.dataset.optprice), { method: 'PATCH', body: JSON.stringify({ option_prices: { [inp.dataset.label]: val } }) });
+        const updated = await api('/manage/products/' + encodeURIComponent(inp.dataset.optprice), { method: 'PATCH', body: JSON.stringify({ option_prices: { [inp.dataset.label]: val } }), idempotent: true });
         const item = mgCatalog.items.find((x) => String(x.id) === inp.dataset.optprice);
         if (item && updated) { Object.assign(item, updated); paintMgCatalog(); }
         toast(t('saved'));
@@ -3674,7 +3692,7 @@ function paintMgCatalog() {
       const val = raw === '' ? null : Number(raw);
       if (val !== null && (!Number.isInteger(val) || val < 0)) { toast(t('error_load')); paintMgCatalog(); return; }
       try {
-        const updated = await api('/manage/products/' + encodeURIComponent(inp.dataset.stock), { method: 'PATCH', body: JSON.stringify({ stock: val }) });
+        const updated = await api('/manage/products/' + encodeURIComponent(inp.dataset.stock), { method: 'PATCH', body: JSON.stringify({ stock: val }), idempotent: true });
         const item = mgCatalog.items.find((x) => String(x.id) === inp.dataset.stock);
         if (item && updated) { Object.assign(item, updated); paintMgCatalog(); }
         toast(t('saved'));
@@ -3687,7 +3705,7 @@ function paintMgCatalog() {
       const val = raw === '' ? null : Number(raw);
       if (val !== null && (!Number.isInteger(val) || val < 0)) { toast(t('error_load')); paintMgCatalog(); return; }
       try {
-        const updated = await api('/manage/products/' + encodeURIComponent(inp.dataset.optstock), { method: 'PATCH', body: JSON.stringify({ option_stock: { [inp.dataset.label]: val } }) });
+        const updated = await api('/manage/products/' + encodeURIComponent(inp.dataset.optstock), { method: 'PATCH', body: JSON.stringify({ option_stock: { [inp.dataset.label]: val } }), idempotent: true });
         const item = mgCatalog.items.find((x) => String(x.id) === inp.dataset.optstock);
         if (item && updated) { Object.assign(item, updated); paintMgCatalog(); }
         toast(t('saved'));
@@ -3705,7 +3723,7 @@ function paintMgCatalog() {
         // fix-batch-80 item 5: use the returned product — unpausing an
         // unmanaged item restores in_stock server-side, and the row must
         // repaint from the fresh record, not stale local state.
-        const updated = await api('/manage/products/' + encodeURIComponent(btn.dataset.id), { method: 'PATCH', body: JSON.stringify({ [field]: val }) });
+        const updated = await api('/manage/products/' + encodeURIComponent(btn.dataset.id), { method: 'PATCH', body: JSON.stringify({ [field]: val }), idempotent: true });
         btn.classList.toggle('on', on);
         // Pausing also flips the red tag in the row, so repaint it.
         if (field === 'paused') {
@@ -3721,7 +3739,7 @@ function paintMgCatalog() {
     inp.addEventListener('change', async () => {
       const val = inp.value.trim();
       try {
-        await api('/manage/products/' + encodeURIComponent(inp.dataset.sku), { method: 'PATCH', body: JSON.stringify({ sku: val || null }) });
+        await api('/manage/products/' + encodeURIComponent(inp.dataset.sku), { method: 'PATCH', body: JSON.stringify({ sku: val || null }), idempotent: true });
         const item = mgCatalog.items.find((x) => String(x.id) === inp.dataset.sku);
         if (item) item.sku = val || null;
         toast(t('saved'));
@@ -3732,7 +3750,7 @@ function paintMgCatalog() {
     inp.addEventListener('change', async () => {
       const val = inp.value.trim();
       try {
-        const updated = await api('/manage/products/' + encodeURIComponent(inp.dataset.optsku), { method: 'PATCH', body: JSON.stringify({ option_skus: { [inp.dataset.label]: val || null } }) });
+        const updated = await api('/manage/products/' + encodeURIComponent(inp.dataset.optsku), { method: 'PATCH', body: JSON.stringify({ option_skus: { [inp.dataset.label]: val || null } }), idempotent: true });
         const item = mgCatalog.items.find((x) => String(x.id) === inp.dataset.optsku);
         if (item && updated) { Object.assign(item, updated); paintMgCatalog(); }
         toast(t('saved'));
@@ -3757,7 +3775,7 @@ function paintMgCatalog() {
   $$('[data-rmphoto]', wrap).forEach((b) => b.addEventListener('click', async () => {
     if (!window.confirm(t('remove_photo') + '?')) return;
     try {
-      await api('/manage/products/' + encodeURIComponent(b.dataset.rmphoto) + '/image', { method: 'DELETE' });
+      await api('/manage/products/' + encodeURIComponent(b.dataset.rmphoto) + '/image', { method: 'DELETE', idempotent: true });
       const item = mgCatalog.items.find((x) => String(x.id) === b.dataset.rmphoto);
       if (item) item.image_url = null;
       paintMgCatalog();
@@ -3773,7 +3791,7 @@ function paintMgCatalog() {
     const item = mgCatalog.items.find((x) => String(x.id) === b.dataset.mgproddel);
     if (!window.confirm(t('product_delete_confirm') + (item ? '\n' + item.name : ''))) return;
     try {
-      await api('/manage/products/' + encodeURIComponent(b.dataset.mgproddel), { method: 'DELETE' });
+      await api('/manage/products/' + encodeURIComponent(b.dataset.mgproddel), { method: 'DELETE', idempotent: true });
       toast(t('product_deleted'));
       loadMgCatalog(true);
     } catch (e) { toast(e.status === 403 ? t('owner_only') : t('error_load')); }
@@ -3912,7 +3930,7 @@ async function renderManageCoupons(body) {
       $$('[data-delcp]', listEl).forEach((b) => b.addEventListener('click', async () => {
         if (!window.confirm(t('confirm_delete'))) return;
         try {
-          await api('/manage/coupons/' + encodeURIComponent(b.dataset.delcp), { method: 'DELETE' });
+          await api('/manage/coupons/' + encodeURIComponent(b.dataset.delcp), { method: 'DELETE', idempotent: true });
           toast(t('deleted')); load();
         } catch (e) { toast(t('error_load')); }
       }));
@@ -3965,7 +3983,7 @@ async function renderManageCoupons(body) {
     selProductQtys.forEach((v, k) => { if (Number.isInteger(v) && v >= 1) productQtys[k] = v; });
     const body = { code: code, type: type, value: value, valid_from: yangonInputToISO($('#cpValidFrom').value), valid_until: yangonInputToISO($('#cpValidUntil').value), usage_limit: $('#cpUsageLimit').value ? Number($('#cpUsageLimit').value) : null, new_customer_only: $('#cpNewOnly').checked, stackable: $('#cpStackable').checked, product_qtys: Object.keys(productQtys).length ? productQtys : null, brands: Array.from(selBrands), products: Array.from(selProducts.keys()), customers: Array.from(selCustomers) };
     try {
-      if (editingCode) await api('/manage/coupons/' + encodeURIComponent(editingCode), { method: 'PUT', body: JSON.stringify(body) });
+      if (editingCode) await api('/manage/coupons/' + encodeURIComponent(editingCode), { method: 'PUT', body: JSON.stringify(body), idempotent: true });
       else await api('/manage/coupons', { method: 'POST', body: JSON.stringify(body) });
       toast(t('saved'));
       resetForm();
@@ -4010,7 +4028,7 @@ async function renderManageVip(body) {
     }));
     const btn = $('#vipSettingsSave'); btn.disabled = true;
     try {
-      await api('/manage/vip-settings', { method: 'PUT', body: JSON.stringify({
+      await api('/manage/vip-settings', { method: 'PUT', idempotent: true, body: JSON.stringify({
         enabled: $('#vipEnabled').checked,
         grant_threshold: Number($('#vipGrant').value),
         renewal_threshold: Number($('#vipRenewal').value),
@@ -4060,7 +4078,7 @@ async function renderManageBanner(body) {
     msg.textContent = t('loading');
     try {
       const dataUrl = await downscaleImage(file, 1200);
-      await api('/manage/hero', { method: 'PUT', body: JSON.stringify({ image_url: dataUrl }) });
+      await api('/manage/hero', { method: 'PUT', body: JSON.stringify({ image_url: dataUrl }), idempotent: true });
       msg.textContent = t('hero_saved');
       await refresh();
       loadHero();
@@ -4073,7 +4091,7 @@ async function renderManageBanner(body) {
     if (!window.confirm(t('hero_remove') + '?')) return;
     msg.textContent = t('loading');
     try {
-      await api('/manage/hero', { method: 'PUT', body: JSON.stringify({ image_url: null }) });
+      await api('/manage/hero', { method: 'PUT', body: JSON.stringify({ image_url: null }), idempotent: true });
       msg.textContent = t('hero_saved');
       await refresh();
       loadHero();
@@ -4103,7 +4121,7 @@ async function renderManagePayments(body) {
         return row;
       });
       try {
-        await api('/manage/payments', { method: 'PUT', body: JSON.stringify(updated) });
+        await api('/manage/payments', { method: 'PUT', body: JSON.stringify(updated), idempotent: true });
         toast(t('saved'));
       } catch (e) { toast(t('error_load')); }
     });
@@ -4121,7 +4139,7 @@ async function renderManageAppLinks(body) {
   } catch (e) { /* leave blank */ }
   $('#alSave').addEventListener('click', async () => {
     try {
-      await api('/manage/app-links', { method: 'PUT', body: JSON.stringify({ play_store_url: $('#alPlay').value.trim(), app_store_url: $('#alApp').value.trim() }) });
+      await api('/manage/app-links', { method: 'PUT', body: JSON.stringify({ play_store_url: $('#alPlay').value.trim(), app_store_url: $('#alApp').value.trim() }), idempotent: true });
       toast(t('saved'));
       loadShopInfo();
     } catch (e) { toast(t('error_load')); }
@@ -4183,7 +4201,7 @@ async function renderManageWoo(body) {
     if ($('#wooKey').value) payload.consumer_key = $('#wooKey').value;
     if ($('#wooSecret').value) payload.consumer_secret = $('#wooSecret').value;
     try {
-      const s = await api('/manage/settings/woocommerce', { method: 'PUT', body: JSON.stringify(payload) });
+      const s = await api('/manage/settings/woocommerce', { method: 'PUT', body: JSON.stringify(payload), idempotent: true });
       $('#wooKeySaved').textContent = s.consumer_key_masked || $('#wooKeySaved').textContent;
       $('#wooSecretSaved').textContent = s.consumer_secret_masked || $('#wooSecretSaved').textContent;
       $('#wooKey').value = ''; $('#wooSecret').value = '';
@@ -4196,7 +4214,7 @@ async function renderManageWoo(body) {
   $('#wooDisconnect').addEventListener('click', async () => {
     if (!window.confirm(t('confirm_disconnect'))) return;
     try {
-      await api('/manage/settings/woocommerce', { method: 'PUT', body: JSON.stringify({ site_url: '', consumer_key: '', consumer_secret: '' }) });
+      await api('/manage/settings/woocommerce', { method: 'PUT', body: JSON.stringify({ site_url: '', consumer_key: '', consumer_secret: '' }), idempotent: true });
       $('#wooStatus').textContent = t('wc_not_configured');
       $('#wooSite').value = '';
       $('#wooKeySaved').textContent = '—';
@@ -4257,7 +4275,7 @@ async function renderManageWoo(body) {
       const wcProducts = await fetchWcFromBrowser(creds, (page, total) => {
         $('#wooMsg').textContent = t('loading') + ' (' + page + '/' + total + ')';
       });
-      const r = await api('/manage/woocommerce/preview-data', { method: 'POST', body: JSON.stringify({ wc_products: wcProducts }) });
+      const r = await api('/manage/woocommerce/preview-data', { method: 'POST', body: JSON.stringify({ wc_products: wcProducts }), idempotent: true });
       lastWooPreview = r;
       $('#wooMsg').textContent = '';
       const matchedN = (r.totals && r.totals.matched_count) || (Array.isArray(r.matched) ? r.matched.length : r.matched) || '—';
@@ -4320,7 +4338,7 @@ async function renderManageWoo(body) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const blob = await res.blob();
         const dataUrl = await downscaleImage(blob);
-        await api('/manage/products/' + item.id + '/image', { method: 'POST', body: JSON.stringify({ image_data: dataUrl, migrate: true }) });
+        await api('/manage/products/' + item.id + '/image', { method: 'POST', body: JSON.stringify({ image_data: dataUrl, migrate: true }), idempotent: true });
         done++;
       } catch (e) { failed++; failedNames.push(item.name); }
       await new Promise((r) => setTimeout(r, 120));
@@ -4356,7 +4374,7 @@ async function renderManageWoo(body) {
     if (!window.confirm(t('confirm_remove_external'))) return;
     $('#migRemoveMsg').textContent = t('loading');
     try {
-      const r = await api('/manage/migrate-images/remove-external', { method: 'POST' });
+      const r = await api('/manage/migrate-images/remove-external', { method: 'POST', idempotent: true });
       $('#migRemoveMsg').textContent = t('mig_removed') + ' — ' + r.removed;
       await loadMigStatus();
       loadBrands(); loadTypes(); loadHomeGrid(true);
@@ -4521,7 +4539,7 @@ async function registerPushToken() {
     PN.addListener('registration', async (reg) => {
       try {
         if (reg && reg.value) {
-          await api('/devices/register', { method: 'POST', body: JSON.stringify({ token: reg.value, platform }) });
+          await api('/devices/register', { method: 'POST', body: JSON.stringify({ token: reg.value, platform }), idempotent: true });
         }
       } catch (e) { /* token delivery must never break the shop */ }
     });
@@ -4666,7 +4684,7 @@ async function renderNotifications() {
         '</button>').join('');
     const readAll = $('#notifReadAllBtn');
     if (readAll) readAll.addEventListener('click', async () => {
-      try { await api('/notifications/read-all', { method: 'POST' }); } catch (e) { /* silent */ }
+      try { await api('/notifications/read-all', { method: 'POST', idempotent: true }); } catch (e) { /* silent */ }
       renderNotifications();
     });
     $$('[data-notif]', body).forEach((b) => b.addEventListener('click', () => openNotificationOrder(b)));
@@ -4695,7 +4713,7 @@ function goToNotificationOrder(orderId) {
 async function openNotificationOrder(btn) {
   const id = btn.dataset.notif;
   const orderId = btn.dataset.order;
-  try { await api('/notifications/' + encodeURIComponent(id) + '/read', { method: 'POST' }); } catch (e) { /* silent */ }
+  try { await api('/notifications/' + encodeURIComponent(id) + '/read', { method: 'POST', idempotent: true }); } catch (e) { /* silent */ }
   notifUnread = Math.max(0, notifUnread - 1);
   updateNotifBadge();
   if (!orderId) { renderNotifications(); return; }
