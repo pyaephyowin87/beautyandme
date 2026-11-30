@@ -19,7 +19,7 @@ const I18N = {
     new_password: 'Password အသစ်', confirm_password: 'Password အသစ် (ထပ်ရိုက်ပါ)',
     password_changed: 'Password ပြောင်းပြီးပါပြီ', password_mismatch: 'Password အသစ်တွေ မတူပါ',
     wrong_password: 'လက်ရှိ Password မမှန်ပါ',
-    forgot_password: 'Password မေ့သွားလား?',
+    forgot_password: 'Password မေ့သွားလား?', show_password: 'Password ကို ပြမယ်', hide_password: 'Password ကို ဖျုံးမယ်',
     forgot_help: 'ဆိုင်ကို Messenger (သို့) ဖုန်း 09765117366 နဲ့ ဆက်သွယ်ပါ — ဝန်ထမ်းက Password အသစ် ပြန်ပေးပါမယ်။',
     forgot_step1_title: 'Password ပြန်ယူမယ်',
     forgot_step1_hint: 'အကောင့် ဖွင့်ထားတဲ့ ဖုန်း နဲ့ နာမည် ရိုက်ပါ',
@@ -61,6 +61,7 @@ const I18N = {
     coupon_applied: 'Coupon သုံးပြီးပါပြီ', coupon_invalid: 'Coupon မမှန်ပါ',
     checkout_title: 'ငွေချေမည်',
     name: 'နာမည်', phone: 'ဖုန်း', address: 'လိပ်စာ', address_placeholder: 'အိမ်လိပ်စာ ဖြည့်ပါ',
+    order_note: 'မှတ်ချက် (မလိုအပ်ပါ)', order_note_placeholder: 'ဥပမာ — ဘယ်နေ့ ပို့ပေးပါ၊ voucher မထည့်ပါနဲ့၊ ရုံးချိန်အတွင်း ပို့ပေးပါ', order_note_has: 'မှတ်ချက် ရှိပါတယ်', invalid_note: 'မှတ်ချက် အရမ်းရှည်နေပါတယ်',
     customer_info: 'ဝယ်သူ အချက်အလက်', delivery: 'ပို့ဆောင်မှု', payment: 'ငွေပေးချေမှု',
     delivery_inner: 'ရန်ကုန်', delivery_outer: 'မန္တလေး',
     delivery_outside: 'ရန်ကုန် အပြင် နှင့် မန္တလေး', delivery_pickup: 'ဆိုင်မှာ လာယူမယ်',
@@ -200,7 +201,7 @@ const I18N = {
     new_password: 'New password', confirm_password: 'Confirm new password',
     password_changed: 'Password changed', password_mismatch: 'New passwords do not match',
     wrong_password: 'Current password is incorrect',
-    forgot_password: 'Forgot your password?',
+    forgot_password: 'Forgot your password?', show_password: 'Show password', hide_password: 'Hide password',
     forgot_help: 'Contact the shop via Messenger or phone 09765117366 — staff will help you set a new password.',
     forgot_step1_title: 'Reset your password',
     forgot_step1_hint: 'Enter the phone and name on your account',
@@ -242,6 +243,7 @@ const I18N = {
     coupon_applied: 'Coupon applied', coupon_invalid: 'Invalid coupon',
     checkout_title: 'Checkout',
     name: 'Name', phone: 'Phone', address: 'Address', address_placeholder: 'Enter your home address',
+    order_note: 'Note (optional)', order_note_placeholder: 'e.g. deliver on a certain day, no voucher please, office hours only', order_note_has: 'Has a note', invalid_note: 'Note is too long',
     customer_info: 'Customer details', delivery: 'Delivery', payment: 'Payment',
     delivery_inner: 'Yangon', delivery_outer: 'Mandalay',
     delivery_outside: 'Outside Yangon & Mandalay', delivery_pickup: 'Store pickup',
@@ -375,6 +377,12 @@ const I18N = {
 let lang = localStorage.getItem('bm_lang') || 'my';
 const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
 
+/* fix-batch-79 item 1: password eye icons — inline SVG (no emoji).
+   PW_EYE_OPEN is shown while the password is hidden (tap to show);
+   PW_EYE_OFF while it is visible (tap to hide). */
+const PW_EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+const PW_EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
 /* ---------------- state ---------------- */
 const state = {
   token: localStorage.getItem('bm_token') || null,
@@ -398,7 +406,7 @@ const state = {
   detailQty: 1,
   cardOpt: {},           // card option pick: product id -> selected option label
   co: { delivery: 'yangon_inner', payment: 'cod', account: null, screenshot: null },
-  coForm: { name: '', phone: '', address: '' },
+  coForm: { name: '', phone: '', address: '', note: '' },
   manageTab: 'dashboard',
   manageLoaded: {},
 };
@@ -1344,11 +1352,15 @@ async function openCheckout() {
   const name = state.coForm.name || (state.user && state.user.name) || (last && last.name) || '';
   const phone = state.coForm.phone || (state.user && state.user.phone) || (last && last.phone) || '';
   const address = state.coForm.address || (state.user && state.user.address) || (last && last.address) || '';
+  // fix-batch-79 item 3: per-order note — session only (never saved to
+  // the account); survives leaving checkout like the rest of the form.
+  const note = state.coForm.note || '';
   body.innerHTML =
     '<div class="checkout-card"><h3>' + esc(t('customer_info')) + '</h3>' +
     '<div class="field"><label>' + esc(t('name')) + ' <span class="req">*</span></label><input id="coName" type="text" value="' + esc(name) + '"></div>' +
     '<div class="field"><label>' + esc(t('phone')) + ' <span class="req">*</span></label><input id="coPhone" type="tel" value="' + esc(phone) + '" placeholder="09xxxxxxxxx"></div>' +
     '<div class="field"><label>' + esc(t('address')) + ' <span class="req">*</span></label><textarea id="coAddress" rows="2">' + esc(address) + '</textarea></div>' +
+    '<div class="field"><label>' + esc(t('order_note')) + '</label><textarea id="coNote" rows="2" maxlength="200" placeholder="' + esc(t('order_note_placeholder')) + '">' + esc(note) + '</textarea></div>' +
     '</div>' +
 
     '<div class="checkout-card"><h3>' + esc(t('delivery')) + '</h3>' +
@@ -1429,9 +1441,10 @@ function wireCheckout() {
       name: ($('#coName') ? $('#coName').value : '') || '',
       phone: ($('#coPhone') ? $('#coPhone').value : '') || '',
       address: ($('#coAddress') ? $('#coAddress').value : '') || '',
+      note: ($('#coNote') ? $('#coNote').value : '') || '',
     };
   };
-  ['coName', 'coPhone', 'coAddress'].forEach((id) => {
+  ['coName', 'coPhone', 'coAddress', 'coNote'].forEach((id) => {
     const el = $('#' + id);
     if (el) el.addEventListener('input', () => {
       saveForm();
@@ -1491,6 +1504,8 @@ async function placeOrder() {
   const name = $('#coName').value.trim();
   const phone = $('#coPhone').value.trim();
   const address = $('#coAddress').value.trim();
+  // fix-batch-79 item 3: per-order note (optional, max 200 chars).
+  const note = ($('#coNote') ? $('#coNote').value.trim() : '');
   // fix-batch-61: name the missing field, highlight it in red, scroll to
   // it and focus it — the customer sees at once what to fill in.
   const showFieldError = (id, key) => {
@@ -1521,6 +1536,7 @@ async function placeOrder() {
     customer: { name: name, phone: phone, address: address },
     delivery: { method: state.co.delivery },
     payment: { method: state.co.payment },
+    note: note,
   };
   if (state.co.payment === 'transfer') {
     payload.payment.account = state.co.account ? (state.co.account.method + ' ' + state.co.account.account_number) : undefined;
@@ -1531,13 +1547,17 @@ async function placeOrder() {
     const res = await api('/orders', { method: 'POST', body: JSON.stringify(payload) });
     const order = res.order || res;
     localStorage.setItem('bm_last_order', JSON.stringify({ name: name, phone: phone, address: address }));
+    // fix-batch-79 item 2: keep the current session in sync — the server
+    // also saves this address to the account (same phone only), so the
+    // next checkout pre-fills it even on another device.
+    if (state.user && state.user.phone && phone.replace(/[\s-]/g, '') === String(state.user.phone).replace(/[\s-]/g, '')) state.user.address = address;
     const payMethod = state.co.payment;
     const delMethod = state.co.delivery;
     state.cart = []; state.coupon = null;
     // Fresh checkout next time — the saved form is cleared only after a
     // successful order, never when the customer just navigates away.
     state.co = { delivery: 'yangon_inner', payment: 'cod', account: null, screenshot: null };
-    state.coForm = { name: '', phone: '', address: '' };
+    state.coForm = { name: '', phone: '', address: '', note: '' };
     saveCart(); saveCoupon(); updateCartBadge(); renderCart();
     const feeLine = order.delivery_note
       ? order.delivery_note
@@ -1559,6 +1579,8 @@ async function placeOrder() {
     btn.disabled = false;
     if (e.status === 400 && e.data && e.data.error === 'screenshot_required') {
       err.textContent = t('screenshot_required_err');
+    } else if (e.data && e.data.error === 'invalid_note') {
+      err.textContent = t('invalid_note');
     } else if (e.data && (e.data.error === 'insufficient_stock' || e.data.error === 'out_of_stock')) {
       err.textContent = t('insufficient_stock');
     } else if (e.data && e.data.error) {
@@ -1855,9 +1877,9 @@ function renderAccount() {
     '<button class="btn btn-outline" type="button" id="accountLogoutBtn">' + esc(t('logout')) + '</button>' +
     '</div></div>' +
     '<div class="checkout-card acct-card"><h3>' + esc(t('change_password')) + '</h3>' +
-    '<div class="field"><label>' + esc(t('current_password')) + '</label><input id="pwCurrent" type="password"></div>' +
-    '<div class="field"><label>' + esc(t('new_password')) + '</label><input id="pwNew" type="password"></div>' +
-    '<div class="field"><label>' + esc(t('confirm_password')) + '</label><input id="pwConfirm" type="password"></div>' +
+    '<div class="field"><label>' + esc(t('current_password')) + '</label><div class="pw-field"><input id="pwCurrent" type="password"><button type="button" class="pw-eye" data-pw-eye="pwCurrent" aria-label="' + esc(t('show_password')) + '">' + PW_EYE_OPEN + '</button></div></div>' +
+    '<div class="field"><label>' + esc(t('new_password')) + '</label><div class="pw-field"><input id="pwNew" type="password"><button type="button" class="pw-eye" data-pw-eye="pwNew" aria-label="' + esc(t('show_password')) + '">' + PW_EYE_OPEN + '</button></div></div>' +
+    '<div class="field"><label>' + esc(t('confirm_password')) + '</label><div class="pw-field"><input id="pwConfirm" type="password"><button type="button" class="pw-eye" data-pw-eye="pwConfirm" aria-label="' + esc(t('show_password')) + '">' + PW_EYE_OPEN + '</button></div></div>' +
     '<div id="pwMsg" class="error-text" hidden></div>' +
     '<button class="btn btn-primary" type="button" id="pwChangeBtn">' + esc(t('change_password')) + '</button>' +
     '</div>' +
@@ -2169,13 +2191,15 @@ async function openOrderDetail(id) {
     $('#orderBody').innerHTML =
       '<div class="line"><span>' + esc(t('order_id')) + '</span><strong>' + esc(o.id) + '</strong></div>' +
       '<div class="line"><span>' + esc(t('status')) + '</span><span class="status-pill">' + esc(statusLabel(o.status)) + '</span></div>' +
-      (vipScan ? '<div class="line"><span>' + esc(t('vip_scan_code')) + '</span><span><strong>' + esc(vipScan) + '</strong> <button type="button" class="btn btn-outline" data-copy="' + esc(vipScan) + '">' + esc(t('copy')) + '</button></span></div>' : '') +
+      (vipScan ? '<div class="line"><span>' + esc(t('vip_scan_code')) + '</span><span><strong>' + esc(vipScan) + '</strong> <button type="button" class="copy-btn" data-copy="' + esc(vipScan) + '">' + esc(t('copy')) + '</button></span></div>' : '') +
       '<div class="line"><span>' + esc(t('date')) + '</span><span>' + esc(fmtDate(o.created_at)) + '</span></div>' +
       ((c.name || c.phone || c.address) ?
         '<hr>' +
         (c.name ? '<div class="line"><span>' + esc(t('name')) + '</span><strong>' + esc(c.name) + '</strong></div>' : '') +
         (c.phone ? '<div class="line"><span>' + esc(t('phone')) + '</span><span>' + esc(c.phone) + '</span></div>' : '') +
         (c.address ? '<div class="line"><span>' + esc(t('address')) + '</span><span>' + esc(c.address) + '</span></div>' : '') : '') +
+      // fix-batch-79 item 3: the customer's own note, highlighted.
+      (o.note ? '<div class="order-note"><div class="order-note-label">' + esc(t('order_note')) + '</div>' + esc(o.note) + '</div>' : '') +
       (o.delivery && o.delivery.method ? '<div class="line"><span>' + esc(t('delivery')) + '</span><strong>' + esc(deliveryLabel(o.delivery.method)) + '</strong></div>' : '') +
       '<hr>' +
       items.map((it) => {
@@ -2317,6 +2341,9 @@ async function loadMgOrders(reset) {
       '<span class="oc-top"><span>' + esc(o.id) + '</span><span class="status-pill">' + esc(statusLabel(o.status)) + '</span></span>' +
       '<div class="oc-meta">' + esc(fmtDate(o.created_at)) + ' • ' + esc((o.customer && o.customer.name) || '') + ' • ' + esc((o.customer && o.customer.phone) || '') + '</div>' +
       '<div class="oc-meta">' + esc(t('total')) + ': ' + fmt(o.total) + (o.payment && o.payment.method ? ' • ' + esc(t(o.payment.method)) : '') + (o.has_screenshot ? ' • ' + esc(t('screenshot')) : '') + ' • ' + (o.pos_voucher ? 'POS ' + esc(o.pos_voucher) : esc(t('pos_voucher_missing'))) + '</div>' +
+      // fix-batch-79 item 3: flag orders with a customer note in the list,
+      // so the voucher cutter spots them before opening the detail.
+      (o.note ? '<div class="oc-meta">📝 ' + esc(t('order_note_has')) + '</div>' : '') +
       '</button>').join('');
     $$('[data-mgorder]', wrap).forEach((b) => b.addEventListener('click', () => openAdminOrder(b.dataset.mgorder)));
   } catch (e) {
@@ -2348,13 +2375,17 @@ async function openAdminOrder(id) {
         (c.name ? '<div class="line"><span>' + esc(t('name')) + '</span><strong>' + esc(c.name) + '</strong></div>' : '') +
         (c.phone ? '<div class="line"><span>' + esc(t('phone')) + '</span><span>' + esc(c.phone) + '</span></div>' : '') +
         (c.address ? '<div class="line"><span>' + esc(t('address')) + '</span><span>' + esc(c.address) + '</span></div>' : '') : '') +
+      // fix-batch-79 item 3: the customer note, PROMINENT right under the
+      // address — the voucher cutter sees it before packing and can tell
+      // the delivery (date, no voucher, office hours, ...).
+      (o.note ? '<div class="order-note"><div class="order-note-label">' + esc(t('order_note')) + '</div>' + esc(o.note) + '</div>' : '') +
       (o.delivery && o.delivery.method ? '<div class="line"><span>' + esc(t('delivery')) + '</span><strong>' + esc(deliveryLabel(o.delivery.method)) + '</strong></div>' : '') +
       (pay.method ? '<div class="line"><span>' + esc(t('payment')) + '</span><span>' + esc(t(pay.method)) + (pay.account ? ' — ' + esc(pay.account) : '') + '</span></div>' : '') +
       '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('pos_voucher')) + '</div>' +
       '<div class="row-flex"><input id="adminPosVoucher" type="text" placeholder="' + esc(t('pos_voucher_hint')) + '" value="' + esc(o.pos_voucher || '') + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:140px">' +
       '<button type="button" class="btn btn-primary" id="adminPosSave">' + esc(t('save')) + '</button></div>' +
       '<div id="adminPosNote" style="margin-top:6px;font-size:13px;color:var(--muted)"></div>' +
-      (showVipScan ? '<div class="line" style="margin-top:10px"><span>' + esc(t('vip_scan_code')) + '</span><span><strong>' + esc(vipScan) + '</strong> <button type="button" class="btn btn-outline" data-copy="' + esc(vipScan) + '">' + esc(t('copy')) + '</button></span></div>' : '') +
+      (showVipScan ? '<div class="line" style="margin-top:10px"><span>' + esc(t('vip_scan_code')) + '</span><span><strong>' + esc(vipScan) + '</strong> <button type="button" class="copy-btn" data-copy="' + esc(vipScan) + '">' + esc(t('copy')) + '</button></span></div>' : '') +
       '<hr>' +
       items.map((it) => {
         const lineTotal = it.line_total != null ? it.line_total : (it.unit_price != null ? it.unit_price : (it.price || 0)) * (it.qty || 1);
@@ -3256,6 +3287,13 @@ function openBarcodeScanner(onDecoded) {
     document.body.appendChild(modal);
     modal.querySelector('#scanClose').addEventListener('click', closeBarcodeScanner);
   }
+  // fix-batch-79 item 8: the scanner MUST open above the topmost overlay.
+  // openOverlay() numbers its overlays from layerZ = 100 upward (the Add
+  // Product modal sits at 103+), while this modal's stylesheet z-index is
+  // only 70 — so it always opened UNDER the form, invisible, and staff
+  // could never aim the camera, so no barcode ever reached the SKU box.
+  // Raise it above the current top layer on open; reset on close.
+  modal.style.zIndex = String(layerZ + 2);
   modal.style.display = 'flex';
   const qr = new Html5Qrcode('scanReader');
   scanQr = qr;
@@ -3268,7 +3306,7 @@ function openBarcodeScanner(onDecoded) {
 }
 async function closeBarcodeScanner() {
   const modal = $('#scanModal');
-  if (modal) modal.style.display = 'none';
+  if (modal) { modal.style.display = 'none'; modal.style.zIndex = ''; }
   if (scanQr) { try { await scanQr.stop(); } catch (e) {} try { scanQr.clear(); } catch (e) {} scanQr = null; }
 }
 async function openAddProduct() {
@@ -3372,7 +3410,10 @@ async function openAddProduct() {
     }
   });
   const apScanBtn = $('#apScanBtn');
-  if (apScanBtn) apScanBtn.addEventListener('click', () => openBarcodeScanner((code) => { $('#apSku').value = code; }));
+  // fix-batch-79 item 8: on a successful scan the decoded value goes into
+  // THIS form's SKU box, the scanner closes, and the field scrolls back
+  // into view so the value is visible in the box.
+  if (apScanBtn) apScanBtn.addEventListener('click', () => openBarcodeScanner((code) => { const inp = $('#apSku'); if (inp) { inp.value = code; inp.scrollIntoView({ block: 'nearest' }); } }));
   openOverlay('#addProductOverlay', '#addProductModal');
 }
 // Edit an existing product: name, brand, category and description.
@@ -4015,10 +4056,10 @@ async function renderManageWoo(body) {
     '<div class="warn-box">⚠ ' + esc(t('wc_warn')) + '</div>' +
     '<div class="field"><label>' + esc(t('site_url')) + '</label><input id="wooSite" type="url" placeholder="https://…"></div>' +
     '<div class="field"><label>' + esc(t('consumer_key')) + '</label>' +
-    '<div class="key-field"><input id="wooKey" type="password" placeholder="' + esc(t('new_key')) + '"><button type="button" class="eye-btn" data-eye="wooKey">👁</button></div>' +
+    '<div class="key-field"><input id="wooKey" type="password" placeholder="' + esc(t('new_key')) + '"><button type="button" class="eye-btn" data-pw-eye="wooKey" aria-label="' + esc(t('show_password')) + '">' + PW_EYE_OPEN + '</button></div>' +
     '<div class="meta-line">Saved: <span id="wooKeySaved" class="masked">—</span></div></div>' +
     '<div class="field"><label>' + esc(t('consumer_secret')) + '</label>' +
-    '<div class="key-field"><input id="wooSecret" type="password" placeholder="' + esc(t('new_secret')) + '"><button type="button" class="eye-btn" data-eye="wooSecret">👁</button></div>' +
+    '<div class="key-field"><input id="wooSecret" type="password" placeholder="' + esc(t('new_secret')) + '"><button type="button" class="eye-btn" data-pw-eye="wooSecret" aria-label="' + esc(t('show_password')) + '">' + PW_EYE_OPEN + '</button></div>' +
     '<div class="meta-line">Saved: <span id="wooSecretSaved" class="masked">—</span></div></div>' +
     '<div class="row-flex">' +
     '<button class="btn btn-primary" type="button" id="wooSave">' + esc(t('save')) + '</button>' +
@@ -4052,10 +4093,8 @@ async function renderManageWoo(body) {
     '<div class="meta-line">' + esc(t('mig_remove_hint')) + '</div>' +
     '<button class="btn btn-outline" type="button" id="migRemoveExternal">' + esc(t('mig_remove_btn')) + '</button>' +
     '<div id="migRemoveMsg" class="meta-line" style="margin-top:10px"></div></div>';
-  $$('[data-eye]').forEach((b) => b.addEventListener('click', () => {
-    const inp = $('#' + b.dataset.eye);
-    inp.type = inp.type === 'password' ? 'text' : 'password';
-  }));
+  // (fix-batch-79: the WooCommerce key eye buttons now use the shared
+  // [data-pw-eye] delegated handler — no separate wiring here.)
   try {
     const s = await api('/manage/settings/woocommerce');
     $('#wooStatus').textContent = s.configured ? t('wc_configured') : t('wc_not_configured');
@@ -4307,6 +4346,19 @@ function wire() {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(val).then(() => toast(t('copied'))).catch(() => toast(val));
     } else toast(val);
+  });
+  // fix-batch-79 item 1: password eye toggles (login/register, change
+  // password, WooCommerce keys) — one delegated listener, so dynamically
+  // rendered fields work too. Swaps the SVG eye / eye-off + aria-label.
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-pw-eye]');
+    if (!b) return;
+    const inp = document.getElementById(b.dataset.pwEye);
+    if (!inp) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    b.innerHTML = show ? PW_EYE_OFF : PW_EYE_OPEN;
+    b.setAttribute('aria-label', show ? t('hide_password') : t('show_password'));
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTopLayer(); });
   $('#couponApplyBtn').addEventListener('click', applyCoupon);
