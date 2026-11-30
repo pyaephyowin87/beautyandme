@@ -2219,7 +2219,10 @@ async function openOrderDetail(id) {
 /* ---------------- manage ---------------- */
 // Payments, App link and WooCommerce are OWNER-ONLY — managers must not
 // see them (a wrong payment account or API key there breaks the whole shop).
-const OWNER_TABS = ['payments', 'applink', 'woocommerce', 'activity'];
+// fix-batch-80 item 1: VIP and Devices are owner-only too — managers must
+// not grant VIP or see staff push devices. (The VIP tab and the Devices
+// tab are hidden for managers, and the server enforces it as well.)
+const OWNER_TABS = ['payments', 'applink', 'woocommerce', 'activity', 'vip', 'devices'];
 function loadManage(tab) {
   const isOwner = state.user && (state.user.is_owner || state.user.phone === '095117366');
   const isManager = !!(state.user && state.user.is_manager);
@@ -2770,6 +2773,10 @@ async function loadMgUsers(reset) {
       '</div>' +
       '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + esc(t('vip_lifetime')) + ': ' + fmt(u.lifetime_total || 0) +
       (u.is_vip ? ' · 💎 ' + esc(t('vip_member')) + (u.vip_code ? ' · ' + esc(t('vip_code')) + ' ' + esc(u.vip_code) : '') + (u.vip_until ? ' — ' + esc(t('vip_valid_until')) + ' ' + esc(u.vip_until.slice(0, 10)) + ' · ' + Math.max(0, Math.ceil((Date.parse(u.vip_until) - Date.now()) / 86400000)) + ' ' + esc(t('vip_days_left')) : '') : '') + (u.vip_birthday ? ' · 🎂 ' + esc(t('vip_birthday')) + ' ' + esc(u.vip_birthday.slice(0, 10)) : '') + '</div>' +
+      // fix-batch-80 item 1: VIP actions (grant/revoke/extend/expiry/
+      // birthday) are owner-only — managers see the VIP status line above
+      // but no buttons. The server enforces the same rule (403).
+      (isOwner ?
       '<div class="row-flex" style="margin-top:8px;flex-wrap:wrap">' +
       '<button type="button" class="btn btn-outline btn-sm" data-vipgrant="' + esc(u.phone) + '" data-isvip="' + (u.is_vip ? '1' : '0') + '">' + esc(u.is_vip ? t('vip_revoke') : t('vip_grant')) + '</button>' +
       (u.is_vip ? '<button type="button" class="btn btn-outline btn-sm" data-vipextend="' + esc(u.phone) + '">' + esc(t('vip_extend')) + '</button>' : '') +
@@ -2793,7 +2800,7 @@ async function loadMgUsers(reset) {
       '</div>' +
       '<div data-vipexpirysummary="' + esc(u.phone) + '" style="font-size:13px;color:var(--muted);margin-top:6px"></div>' +
       '<div class="row-flex" style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" data-vipexpirysave="' + esc(u.phone) + '">' + esc(u.is_vip ? t('save') : t('vip_grant')) + '</button></div>' +
-      '</div>' +
+      '</div>' : '') +
       '<div class="row-flex" style="margin-top:10px;flex-wrap:wrap">' +
       '<button type="button" class="btn btn-outline btn-sm" data-mgpw="' + esc(u.phone) + '">' + esc(t('set_password')) + '</button>' +
       (isOwner && !u.is_owner ? '<button type="button" class="btn btn-outline btn-sm" data-mgmgr="' + esc(u.phone) + '" data-ismgr="' + (u.is_manager ? '1' : '0') + '">' + esc(u.is_manager ? t('remove_manager') : t('make_manager')) + '</button>' : '') +
@@ -3062,16 +3069,18 @@ async function renderRenamePanel() {
     mgRenameBrands = brands || [];
     mgRenameCats = cats || [];
     const opts = (list) => list.map((v) => '<option value="' + esc(v.name) + '">' + esc(v.name) + ' (' + v.count + ')</option>').join('');
+    // fix-batch-80 item 3: rename rows a touch smaller — 13px labels and
+    // fields, small ပြင်မယ် buttons (they were big pink pills).
     const row = (kind, list, labelKey) =>
-      '<div style="font-weight:700;margin-bottom:6px">' + esc(t(labelKey)) + '</div>' +
+      '<div style="font-weight:700;font-size:13px;margin-bottom:6px">' + esc(t(labelKey)) + '</div>' +
       '<div class="row-flex">' +
-      '<select id="mgRename' + (kind === 'brand' ? 'Brand' : 'Cat') + 'From" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:120px">' + opts(list) + '</select>' +
-      '<input id="mgRename' + (kind === 'brand' ? 'Brand' : 'Cat') + 'To" type="text" placeholder="' + esc(t('rename_new_name')) + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:120px">' +
-      '<button class="btn btn-primary" type="button" id="mgRename' + (kind === 'brand' ? 'Brand' : 'Cat') + 'Btn">' + esc(t('rename_btn')) + '</button>' +
+      '<select id="mgRename' + (kind === 'brand' ? 'Brand' : 'Cat') + 'From" style="flex:1;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;min-width:120px;font-size:13px">' + opts(list) + '</select>' +
+      '<input id="mgRename' + (kind === 'brand' ? 'Brand' : 'Cat') + 'To" type="text" placeholder="' + esc(t('rename_new_name')) + '" style="flex:1;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;min-width:120px;font-size:13px">' +
+      '<button class="btn btn-primary btn-sm" type="button" id="mgRename' + (kind === 'brand' ? 'Brand' : 'Cat') + 'Btn">' + esc(t('rename_btn')) + '</button>' +
       '</div>';
     box.innerHTML =
       '<div style="border:1.5px solid var(--line);border-radius:12px;padding:12px">' +
-      '<div style="font-weight:800;font-size:15px;margin-bottom:10px">' + esc(t('rename_title')) + '</div>' +
+      '<div style="font-weight:800;font-size:14px;margin-bottom:10px">' + esc(t('rename_title')) + '</div>' +
       row('brand', mgRenameBrands, 'brand') +
       '<div style="height:10px"></div>' +
       row('category', mgRenameCats, 'category') +
@@ -3545,10 +3554,13 @@ function paintMgCatalog() {
         (window.Html5Qrcode ? '<button type="button" data-scansku="' + esc(String(p.id)) + '" title="' + esc(t('scan_title')) + '" style="border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:6px 8px;font-size:14px;flex:none">📷</button>' : '') +
         '</div>') +
       (Array.isArray(p.options) && p.options.length ? '<div style="margin-top:6px">' + p.options.map((o) =>
-        '<div style="display:flex;gap:6px;align-items:center;margin-top:4px"><span style="font-size:12px;color:var(--muted);flex:1;min-width:0">' + esc(o.label) + '</span>' +
-        '<input type="number" min="1" step="500" value="' + o.price + '" data-optprice="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" style="width:92px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">' +
-        '<input type="number" min="0" step="1" value="' + (o.stock != null ? o.stock : '') + '" placeholder="—" title="' + esc(t('stock_qty')) + ' — 0 = ' + esc(t('out_stock')) + '" data-optstock="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" style="width:64px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">' +
-        '<input type="text" value="' + esc(o.sku || '') + '" placeholder="SKU" data-optsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" style="width:110px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;font-size:12px"></div>').join('') + '</div>' : '') +
+        // fix-batch-80 item 4: option rows get their own classes — on a
+        // narrow Android screen the label takes its own line and the three
+        // inputs share the line below, so nothing is cut off or overlaps.
+        '<div class="mg-opt-row"><span class="mg-opt-label">' + esc(o.label) + '</span>' +
+        '<input class="mg-opt-price" type="number" min="1" step="500" value="' + o.price + '" data-optprice="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
+        '<input class="mg-opt-stock" type="number" min="0" step="1" value="' + (o.stock != null ? o.stock : '') + '" placeholder="—" title="' + esc(t('stock_qty')) + ' — 0 = ' + esc(t('out_stock')) + '" data-optstock="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
+        '<input class="mg-opt-sku" type="text" value="' + esc(o.sku || '') + '" placeholder="SKU" data-optsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '"></div>').join('') + '</div>' : '') +
       '</div></div></td>' +
       '<td data-label="' + esc(t('price')) + '">' + (Array.isArray(p.options) && p.options.length
         ? fmt(p.price)
@@ -3641,12 +3653,15 @@ function paintMgCatalog() {
       // stored flag (paused) is the opposite of the switch position.
       const val = field === 'paused' ? !on : on;
       try {
-        await api('/manage/products/' + encodeURIComponent(btn.dataset.id), { method: 'PATCH', body: JSON.stringify({ [field]: val }) });
+        // fix-batch-80 item 5: use the returned product — unpausing an
+        // unmanaged item restores in_stock server-side, and the row must
+        // repaint from the fresh record, not stale local state.
+        const updated = await api('/manage/products/' + encodeURIComponent(btn.dataset.id), { method: 'PATCH', body: JSON.stringify({ [field]: val }) });
         btn.classList.toggle('on', on);
         // Pausing also flips the red tag in the row, so repaint it.
         if (field === 'paused') {
           const item = mgCatalog.items.find((x) => String(x.id) === btn.dataset.id);
-          if (item) { item.paused = val; paintMgCatalog(); }
+          if (item) { Object.assign(item, updated || { paused: val }); paintMgCatalog(); }
         }
       } catch (e) { toast(t('error_load')); }
     });
