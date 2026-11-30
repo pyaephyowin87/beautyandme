@@ -77,6 +77,7 @@ const I18N = {
     order_success: 'အော်ဒါ တင်ပြီးပါပြီ!', order_id: 'အော်ဒါ နံပါတ်',
     transfer_note: 'လွှဲငွေသည် ပစ္စည်းဖိုး Total သာ ဖြစ်ပါတယ်။ ပို့ခကို ပစ္စည်းရောက်မှ ပေးပါ။',
     screenshot_required_err: 'Screenshot တင်ဖို့ လိုပါတယ်။ ငွေလွှဲ Screenshot တင်ပြီးမှ အော်ဒါ တင်ပါ။',
+    screenshot_too_big: 'ပုံ file ကြီးလွန်းလို့ အော်ဒါ တင်မရပါ — ပုံကို ပြန်ရိုက်ပြီး တင်ပေးပါ။',
     order_failed: 'အော်ဒါ တင်မရပါ။ ပြန်ကြိုးစားကြည့်ပါ။',
     insufficient_stock: 'ပစ္စည်း stock မလုံလောက်ပါ။ အရေအတွက် လျှော့ပြီး ပြန်ကြိုးစားပါ။',
     orders_title: 'ကျွန်ုပ်၏ အော်ဒါများ', login_needed: 'အော်ဒါများ ကြည့်ဖို့ အကောင့် ဝင်ပါ။',
@@ -259,6 +260,7 @@ const I18N = {
     order_success: 'Order placed!', order_id: 'Order ID',
     transfer_note: 'Your transfer covers the products Total only. Please pay the delivery fee to the courier on delivery.',
     screenshot_required_err: 'A screenshot is required. Please upload your transfer screenshot, then place the order.',
+    screenshot_too_big: 'The screenshot file is too large — please take the photo again and upload it.',
     order_failed: 'Could not place the order. Please try again.',
     insufficient_stock: 'Not enough stock for one of the items. Please reduce the quantity and try again.',
     orders_title: 'My Orders', login_needed: 'Please log in to see your orders.',
@@ -1470,17 +1472,33 @@ function wireCheckout() {
       updatePlaceButton();
     });
   });
-  $('#shotInput').addEventListener('change', (ev) => {
+  $('#shotInput').addEventListener('change', async (ev) => {
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
     if (!file.type || file.type.indexOf('image/') !== 0) { toast(t('screenshot')); return; }
-    const reader = new FileReader();
-    reader.onload = () => {
-      state.co.screenshot = reader.result;
-      $('#shotPreview').innerHTML = '<img src="' + esc(reader.result) + '" alt="screenshot">';
-      updatePlaceButton();
-    };
-    reader.readAsDataURL(file);
+    // fix-batch-81: a full-resolution phone photo sent raw as a base64 data
+    // URL is ~1.37x the file size — a 3MB camera shot blew the server's old
+    // 3mb JSON limit and the order failed with 413 "request entity too
+    // large" (Pyae's Android screenshot, 92,500 Ks order). Compress first
+    // with the same downscaleImage() the product photos already use: max
+    // 1280px JPEG 0.82 stays readable for staff verifying the transfer and
+    // lands well under the limit. If compression itself fails, fall back to
+    // the raw file (old behaviour) — the server then answers 413 and the
+    // friendly message below is shown instead of the raw error.
+    let dataUrl;
+    try {
+      dataUrl = await downscaleImage(file, 1280);
+    } catch (e) {
+      const reader = new FileReader();
+      dataUrl = await new Promise((resolve, reject) => {
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('bad_image'));
+        reader.readAsDataURL(file);
+      });
+    }
+    state.co.screenshot = dataUrl;
+    $('#shotPreview').innerHTML = '<img src="' + esc(dataUrl) + '" alt="screenshot">';
+    updatePlaceButton();
   });
   $('#placeOrderBtn').addEventListener('click', placeOrder);
 }
@@ -1579,6 +1597,14 @@ async function placeOrder() {
     btn.disabled = false;
     if (e.status === 400 && e.data && e.data.error === 'screenshot_required') {
       err.textContent = t('screenshot_required_err');
+    } else if (e.status === 413 || (e.data && (e.data.error === 'payload_too_large' || e.data.error === 'screenshot_too_large'))) {
+      // fix-batch-81: never show the raw "request entity too large" or
+      // "screenshot_too_large" — the screenshot was too big (e.g. an
+      // uncompressed camera photo). The server rejects decoded screenshots
+      // over 2MB with 400 screenshot_too_large, and oversized JSON bodies
+      // with 413 payload_too_large — both mean the same thing to the
+      // customer: retake the photo and upload it again.
+      err.textContent = t('screenshot_too_big');
     } else if (e.data && e.data.error === 'invalid_note') {
       err.textContent = t('invalid_note');
     } else if (e.data && (e.data.error === 'insufficient_stock' || e.data.error === 'out_of_stock')) {
