@@ -1924,7 +1924,18 @@ app.get('/api/manage/orders/:id', authMiddleware, orderStaffMiddleware, async (r
   try {
     const order = await store.getOrder(req.params.id);
     if (!order) return res.status(404).json({ error: 'order_not_found' });
-    return res.json({ order: adminOrderShape(order) });
+    // fix-batch-75: VIP scan code for the voucher — the ordering member's
+    // current VIP record (the order only stores the discount amount, not
+    // the code). Attached here so order staff (incl. sale staff, who
+    // cannot call /manage/users) can copy it into the POS voucher.
+    let vipCode = null, vipUntil = null, vipActive = false;
+    const custPhone = order.customer && order.customer.phone;
+    if (custPhone) {
+      const users = await store.listUsers();
+      const u = users.find((x) => String(x.phone || '') === String(custPhone));
+      if (u) { vipCode = u.vip_code || null; vipUntil = u.vip_until || null; vipActive = isVipActive(u); }
+    }
+    return res.json({ order: { ...adminOrderShape(order), vip_code: vipCode, vip_until: vipUntil, vip_is_vip: vipActive } });
   } catch (err) { return next(err); }
 });
 
