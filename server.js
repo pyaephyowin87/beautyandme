@@ -194,6 +194,12 @@ function publicProduct(p) {
   return out;
 }
 
+// fix-batch-82: soft delete — a deleted product stays in the table (so
+// already-sold vouchers keep rendering exactly as they were, and the admin
+// order-items edit can still resolve old lines) but is hidden from every
+// product list. Used at every list/read site below.
+function notDeleted(p) { return Boolean(p) && !p.deleted; }
+
 function maskSecret(value) {
   if (!value) return null;
   const s = String(value);
@@ -491,6 +497,8 @@ app.get('/api/products', async (req, res, next) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
     let items = await store.listProducts();
+    // fix-batch-82: deleted products never reach the customer catalog.
+    items = items.filter(notDeleted);
 
     if (brand) items = items.filter((p) => normName(p.brand) === normName(brand));
     if (type) items = items.filter((p) => deriveProductType(p) === type);
@@ -521,7 +529,7 @@ app.get('/api/products', async (req, res, next) => {
 app.get('/api/products/:id', async (req, res, next) => {
   try {
     const p = await store.getProduct(req.params.id);
-    if (!p) return res.status(404).json({ error: 'product_not_found' });
+    if (!p || p.deleted) return res.status(404).json({ error: 'product_not_found' });
     return res.json(publicProduct(p));
   } catch (err) { return next(err); }
 });
@@ -529,7 +537,7 @@ app.get('/api/products/:id', async (req, res, next) => {
 app.get('/api/types', async (_req, res, next) => {
   try {
     const counts = {};
-    for (const p of await store.listProducts()) {
+    for (const p of (await store.listProducts()).filter(notDeleted)) {
       const t = deriveProductType(p);
       counts[t] = (counts[t] || 0) + 1;
     }
@@ -548,7 +556,7 @@ app.get('/api/types', async (_req, res, next) => {
 app.get('/api/categories', async (_req, res, next) => {
   try {
     const counts = {};
-    for (const p of await store.listProducts()) {
+    for (const p of (await store.listProducts()).filter(notDeleted)) {
       const t = deriveProductType(p);
       counts[t] = (counts[t] || 0) + 1;
     }
@@ -561,7 +569,7 @@ app.get('/api/categories', async (_req, res, next) => {
 app.get('/api/brands', async (_req, res, next) => {
   try {
     const counts = {};
-    for (const p of await store.listProducts()) {
+    for (const p of (await store.listProducts()).filter(notDeleted)) {
       const b = p.brand || 'Other';
       counts[b] = (counts[b] || 0) + 1;
     }
@@ -588,7 +596,7 @@ app.get('/api/brands', async (_req, res, next) => {
 app.get('/api/manage/category-values', authMiddleware, managerMiddleware, async (_req, res, next) => {
   try {
     const counts = {};
-    for (const p of await store.listProducts()) {
+    for (const p of (await store.listProducts()).filter(notDeleted)) {
       const c = String(p.category || '').trim();
       if (!c) continue;
       counts[c] = (counts[c] || 0) + 1;
@@ -1556,7 +1564,8 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     let subtotal = 0;
     for (const it of items) {
       const product = byId.get(it.product_id);
-      if (!product) return res.status(400).json({ error: 'product_not_found', product_id: it.product_id });
+      // fix-batch-82: a deleted product can no longer be ordered.
+      if (!product || product.deleted) return res.status(400).json({ error: 'product_not_found', product_id: it.product_id });
       const qty = Math.max(1, Math.min(99, parseInt(it.qty, 10) || 1));
       let unitPrice;
       let optionLabel = null;
@@ -1800,7 +1809,7 @@ app.get('/api/manage/stats', authMiddleware, managerMiddleware, async (req, res,
     return res.json({
       period, orders: valid.length, revenue,
       avg_order: valid.length ? Math.round(revenue / valid.length) : 0,
-      pending, products: products.length, users: users.length,
+      pending, products: products.filter(notDeleted).length, users: users.length,
     });
   } catch (err) { return next(err); }
 });
@@ -2118,6 +2127,13 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
     for (const it of merged.values()) {
       const product = byId.get(it.product_id);
       if (!product) return res.status(400).json({ error: 'product_not_found', product_id: it.product_id });
+      // fix-batch-82: a deleted product can no longer be ADDED to an order,
+      // but lines already in this order keep resolving against the kept
+      // record (soft delete), so an old voucher stays editable and keeps
+      // its snapshot price.
+      if (product.deleted && !oldByKey.has(`${it.product_id}||${it.option_label || ''}`)) {
+        return res.status(400).json({ error: 'product_not_found', product_id: it.product_id });
+      }
       let unitPrice;
       let optionLabel = null;
       if (Array.isArray(product.options) && product.options.length) {
@@ -2651,6 +2667,8 @@ app.get('/api/manage/products', authMiddleware, managerMiddleware, async (req, r
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
     let items = await store.listProducts();
+    // fix-batch-82: deleted products never appear in the Manage catalog.
+    items = items.filter(notDeleted);
     const keywords = String(q).toLowerCase().split(/\s+/).filter(Boolean);
     if (keywords.length) {
       items = items.filter((p) => {
@@ -2738,16 +2756,23 @@ app.post('/api/manage/products', authMiddleware, managerMiddleware, async (req, 
       imageMime = 'image/' + m[1];
     }
     const existing = await store.listProducts();
-    if (existing.some((p) => normName(p.name) === normName(name))) {
+    // fix-batch-82: a deleted product's name is free again — it is invisible
+    // in search and out of every coupon scope, so re-adding it (same name,
+    // new id) must not be refused as a duplicate.
+    if (existing.some((p) => !p.deleted && normName(p.name) === normName(name))) {
       return res.status(400).json({ error: 'duplicate_product' });
     }
     // SKU uniqueness (fix-batch-51): the new barcode must not already belong
     // to another product or option — and not to one of its own options.
     const newSku = String(b.sku || '').trim() || null;
-    if (newSku && skuClash(existing, newSku, null)) return res.status(400).json({ error: 'duplicate_sku' });
+    // fix-batch-82: a deleted product's barcode is free again too (same
+    // reason as the name above). The id check below still uses ALL products,
+    // so a new product can never reuse a deleted product's id.
+    const visible = existing.filter(notDeleted);
+    if (newSku && skuClash(visible, newSku, null)) return res.status(400).json({ error: 'duplicate_sku' });
     if (options) {
       for (const o of options) {
-        if (o.sku && skuClash(existing, o.sku, null)) return res.status(400).json({ error: 'duplicate_sku' });
+        if (o.sku && skuClash(visible, o.sku, null)) return res.status(400).json({ error: 'duplicate_sku' });
         if (newSku && o.sku === newSku) return res.status(400).json({ error: 'duplicate_sku' });
       }
       const seenSkus = new Set();
@@ -2792,7 +2817,7 @@ app.post('/api/manage/products', authMiddleware, managerMiddleware, async (req, 
 app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (req, res, next) => {
   try {
     const p = await store.getProduct(req.params.id);
-    if (!p) return res.status(404).json({ error: 'product_not_found' });
+    if (!p || p.deleted) return res.status(404).json({ error: 'product_not_found' });
     const { sale_price, is_new, best_seller, sale_featured, paused, price, option_prices, stock, option_stock, name, brand, category, note, sku, option_skus } = req.body || {};
     const before = {
       price: p.price, sale_price: p.sale_price,
@@ -2957,6 +2982,39 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
   } catch (err) { return next(err); }
 });
 
+// ---------- Manage: delete a product (fix-batch-82) ----------
+// OWNER ONLY. SOFT delete: the record stays in the table with
+// deleted=true — that is what keeps already-sold vouchers exactly as they
+// were. Order items are snapshots (name / option / qty / unit price / line
+// total live on the order), and the admin order-items edit still resolves
+// old lines against this record, so an old voucher stays viewable AND
+// editable. The product vanishes from the customer catalog, search, cart
+// and every manage list; its options go with it (they live on the record).
+// Any coupon scoped to it loses that product from its scope (and its qty
+// cap, if any) — the coupon itself keeps working. The photo record is kept
+// (a deleted product can be brought back with its photo intact).
+app.delete('/api/manage/products/:id', authMiddleware, ownerMiddleware, async (req, res, next) => {
+  try {
+    const p = await store.getProduct(req.params.id);
+    if (!p || p.deleted) return res.status(404).json({ error: 'product_not_found' });
+    p.deleted = true;
+    p.deleted_at = new Date().toISOString();
+    await store.saveProduct(p);
+    let couponsUpdated = 0;
+    for (const c of await store.listCoupons()) {
+      if (Array.isArray(c.products) && c.products.includes(p.id)) {
+        c.products = c.products.filter((id) => id !== p.id);
+        if (c.product_qtys) delete c.product_qtys[p.id];
+        await store.saveCoupon(c);
+        couponsUpdated++;
+      }
+    }
+    await logActivity(req, 'product_delete', 'product', p.id,
+      `deleted product ${p.name} (${p.id}) — sold vouchers unchanged${couponsUpdated ? `; removed from ${couponsUpdated} coupon(s)` : ''}`);
+    return res.json({ ok: true, id: p.id, name: p.name, coupons_updated: couponsUpdated });
+  } catch (err) { return next(err); }
+});
+
 // SKU uniqueness (fix-batch-51): a barcode identifies ONE product (or ONE
 // option). The same code on two products would break the POS merge, so
 // creates and edits refuse it (400 duplicate_sku). excludeProductId lets a
@@ -2986,6 +3044,8 @@ const CATALOG_XLSX_COLUMNS = ['ID', 'Name', 'Brand', 'Price', 'Sale Price', 'Sto
 app.get('/api/manage/products/export', authMiddleware, managerMiddleware, async (req, res, next) => {
   try {
     let products = await store.listProducts();
+    // fix-batch-82: deleted products never export.
+    products = products.filter(notDeleted);
     // Brand filter (fix-batch-67): same rule as the catalog list — only
     // the selected brands export. No brand = everything, as before.
     const brandNames = String(req.query.brand || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -3143,7 +3203,7 @@ app.post('/api/manage/products/import', authMiddleware, managerMiddleware, expre
 app.post('/api/manage/products/:id/image', authMiddleware, managerMiddleware, async (req, res, next) => {
   try {
     const p = await store.getProduct(req.params.id);
-    if (!p) return res.status(404).json({ error: 'product_not_found' });
+    if (!p || p.deleted) return res.status(404).json({ error: 'product_not_found' });
     const { image_data, migrate } = req.body || {};
     if (typeof image_data !== 'string') return res.status(400).json({ error: 'image_required' });
     const m = image_data.match(/^data:image\/(jpeg|png|webp);base64,(.+)$/);
@@ -3161,7 +3221,7 @@ app.post('/api/manage/products/:id/image', authMiddleware, managerMiddleware, as
 app.delete('/api/manage/products/:id/image', authMiddleware, managerMiddleware, async (req, res, next) => {
   try {
     const p = await store.getProduct(req.params.id);
-    if (!p) return res.status(404).json({ error: 'product_not_found' });
+    if (!p || p.deleted) return res.status(404).json({ error: 'product_not_found' });
     await store.deleteImage(p.id);
     p.image_url = null;
     await store.saveProduct(p);
