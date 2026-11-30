@@ -464,7 +464,7 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
    for the counter laser scanner. Only .vip-front rules live here — the
    BACK face (.vip-back) is untouched. Chip size is the smallest that
    still scans: the QR is 21×21 modules + 2-module quiet zone, decoded
-   2026-11-30 with ZXing as "VIP001-271128" at the shipped chip size on
+   2026-11-30 with ZXing as "VIP001-281127" at the shipped chip size on
    a DPR-3 phone screen. */
 .vip-front{background:linear-gradient(135deg,#e91e8c 0%,#c61c7e 26%,#93278f 52%,#4c1d68 78%,#230736 100%);border-radius:18px;padding:18px 20px}
 .vip-front::before{content:"";position:absolute;inset:0;border-radius:18px;background:radial-gradient(120% 90% at 85% -10%,rgba(255,255,255,.28),transparent 55%),radial-gradient(90% 70% at -10% 110%,rgba(255,170,210,.16),transparent 55%);pointer-events:none}
@@ -485,14 +485,20 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .vip-days{display:inline-flex;align-items:center;gap:5px;margin-top:9px;background:rgba(255,255,255,.14);border:1px solid rgba(246,214,124,.55);border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:700;line-height:1.5}
 .vip-days b{color:#ffe9a8}
 .vip-note{font-size:14px;margin-top:8px}
-/* The member block already takes the free space above it (margin-top:auto),
-   so the front hint must not take any too — otherwise the two auto margins
-   split the space and the member block floats mid-card. */
-.vip-front .vip-flip-hint{margin-top:0}
+/* fix-batch-76: the flip hint moved below the card (Pyae 2026-11-30) —
+   same text, small and muted like the preview, outside the flip
+   container so it never intercepts card or QR taps. */
+.vip-flip-hint-below{display:block;margin:10px 0 0;padding:0;text-align:center;font-size:13px;opacity:.75}
 .vip-qr-chip{flex:none;width:72px;background:#fff;border-radius:9px;padding:4px;box-shadow:0 5px 16px rgba(35,4,30,.4);cursor:pointer}
 .vip-qr-chip svg{display:block;width:100%;height:auto;fill:#16111a}
 .vip-qr-tap{display:block;text-align:center;font-size:7.5px;font-weight:800;letter-spacing:.9px;color:#8a5a86;margin-top:2px;line-height:1.2}
-.vip-scan-panel{margin-top:12px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;text-align:center}
+/* fix-batch-76: breathing room under the counter-scanner button + Scan
+   View panel (Pyae 2026-11-30) — they sat flush against the account
+   details card below. The 16px lives on the button's bottom margin, and
+   the panel keeps the same 16px below it (its own top margin is 0, so
+   the button-to-panel gap is 16px too — one even rhythm, open or closed). */
+#vipScanOpenBtn{margin-bottom:16px}
+.vip-scan-panel{margin-top:0;margin-bottom:16px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;text-align:center}
 .vip-scan-panel[hidden]{display:none}
 .vip-scan-title{font-weight:800;font-size:15px;margin-bottom:8px}
 .vip-scan-bc svg{display:block;width:100%;height:96px;fill:#20141d}
