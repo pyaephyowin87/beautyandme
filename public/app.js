@@ -1991,11 +1991,14 @@ async function loadVipCard() {
   const qrSvg = (v.is_vip && barcodePayload) ? vipQrSVG(barcodePayload) : '';
   const barcodeSvg = (v.is_vip && barcodePayload) ? vipBarcodeSVG(barcodePayload, 96) : '';
   const codeBlock = (v.is_vip && v.vip_code) ? '<div><div class="vip-lbl">MEMBER CODE</div><div class="vip-mcode">' + esc(v.vip_code) + '</div></div>' : '';
+  // fix-batch-77: left sparkle moved up (58% → 38%) — on the shorter
+  // card it would have sat on the MEMBER NAME label; now it floats in
+  // the middle gap with clear breathing room.
   wrap.innerHTML = '<div class="vip-flip" id="vipFlip">' +
     '<div class="vip-flip-inner">' +
     '<div class="vip-face vip-front vip-card">' +
     '<span class="vip-spark" style="top:16%;left:58%;font-size:15px">✦</span>' +
-    '<span class="vip-spark" style="top:58%;left:8%;font-size:11px;animation-delay:.7s">✦</span>' +
+    '<span class="vip-spark" style="top:38%;left:8%;font-size:11px;animation-delay:.7s">✦</span>' +
     '<span class="vip-spark" style="top:30%;left:88%;font-size:12px;animation-delay:1.3s">✦</span>' +
     '<div class="vip-front-pad">' +
     '<div class="vip-brandrow">' +

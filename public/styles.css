@@ -438,7 +438,21 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
    (Pyae: the first build missed the star sparkles and the fonts were too
    small). Deep purple → bright pink gradient, 4 twinkling star sparkles,
    bigger serif title, taller card. */
-.vip-card{position:relative;overflow:hidden;background:linear-gradient(120deg,#2a0a45 0%,#6d1e6d 38%,#a92a8c 68%,#d6336c 100%);color:#fff;border-radius:22px;padding:26px;margin-bottom:12px;border:1px solid rgba(255,255,255,.4);box-shadow:0 8px 22px rgba(42,10,69,.45)}
+/* fix-batch-77: tighten the VIP card top-to-bottom (Pyae 2026-11-30 —
+   the card felt too tall once the flip hint moved below it). Root cause:
+   the flip is grid-stacked, so the container height = the TALLER face =
+   the back (benefits list, ~296px); the front is only ~182px and its
+   margin-top:auto dumps all the slack into the middle. Shrinking the
+   FRONT padding would only grow that middle gap, so the card is
+   shortened here instead: .vip-card padding 26px → 18px (back only —
+   the front overrides its own padding), benefit rows 5px → 3px,
+   back hint padding-top 10px → 6px. About 34px shorter (~262px),
+   middle gap ~114px → ~80px, close to the preview's proportions.
+   Back face MARKUP is byte-identical (no app.js change to the back
+   template) — same text, fonts, gradient, order; only its internal
+   spacing tightened. Front fonts, QR chip, days pill, hint-below and
+   the 16px scanner spacing are all untouched. */
+.vip-card{position:relative;overflow:hidden;background:linear-gradient(120deg,#2a0a45 0%,#6d1e6d 38%,#a92a8c 68%,#d6336c 100%);color:#fff;border-radius:22px;padding:18px;margin-bottom:12px;border:1px solid rgba(255,255,255,.4);box-shadow:0 8px 22px rgba(42,10,69,.45)}
 .vip-spark{position:absolute;color:rgba(255,255,255,.9);pointer-events:none;animation:vip-twinkle 2.6s ease-in-out infinite}
 @keyframes vip-twinkle{0%,100%{opacity:.45}50%{opacity:1}}
 /* fix-batch-65: flip card — tap the VIP card to see the benefits on the
@@ -451,9 +465,9 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .vip-face{grid-area:1/1;backface-visibility:hidden;-webkit-backface-visibility:hidden}
 .vip-face.vip-back{transform:rotateY(180deg);background:linear-gradient(300deg,#2a0a45 0%,#6d1e6d 38%,#a92a8c 68%,#d6336c 100%)}
 .vip-front,.vip-back{display:flex;flex-direction:column}
-.vip-flip-hint{margin-top:auto;padding-top:10px;font-size:13px;opacity:.85}
+.vip-flip-hint{margin-top:auto;padding-top:6px;font-size:13px;opacity:.85}
 .vip-back-title{font-size:20px;font-weight:700;font-family:Georgia,serif}
-.vip-benefit{font-size:14px;line-height:1.5;margin-top:5px}
+.vip-benefit{font-size:14px;line-height:1.5;margin-top:3px}
 .vip-benefit.vip-used{opacity:.6}
 /* fix-batch-75: VIP card FRONT is the approved QR preview (Pyae
    2026-11-30). The front now matches the preview: pink → deep purple
