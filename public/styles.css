@@ -452,7 +452,24 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
    template) — same text, fonts, gradient, order; only its internal
    spacing tightened. Front fonts, QR chip, days pill, hint-below and
    the 16px scanner spacing are all untouched. */
-.vip-card{position:relative;overflow:hidden;background:linear-gradient(120deg,#2a0a45 0%,#6d1e6d 38%,#a92a8c 68%,#d6336c 100%);color:#fff;border-radius:22px;padding:18px;margin-bottom:12px;border:1px solid rgba(255,255,255,.4);box-shadow:0 8px 22px rgba(42,10,69,.45)}
+/* fix-batch-78: shorten the card a bit more (Pyae 2026-11-30 — after
+   fb77 he still felt it too big; measured from his phone screenshot the
+   card is 405x262 css px with a 93px empty middle gap, ratio 1.548 vs
+   the preview's 1.586). The back is STILL the height-setter, so the
+   back's remaining spacing goes to its floor: .vip-card padding 18px ->
+   14px (back only — the front overrides its own padding), benefit rows
+   margin-top 3px -> 2px and line-height 1.5 -> 1.45, back hint
+   padding-top 6px -> 4px. About 22px shorter (~240px), middle gap
+   ~93px -> ~71px — about the preview's gap at this width. NO font
+   sizes touched (still readable: 14px rows, 2px gaps, 1.45 leading).
+   Deliberately NOT used: (a) re-anchoring the front member block
+   (margin-top:auto -> fixed) — the void would just move to the bottom
+   under the QR chip and read top-heavy; (b) a fixed aspect-ratio cap
+   (1.586 would only save ~7px and could CLIP the back when the
+   birthday row wraps to 2 lines — the grid-stacked height grows
+   safely instead). Back face MARKUP is byte-identical (no app.js
+   change at all) — same text, fonts, gradient, order. */
+.vip-card{position:relative;overflow:hidden;background:linear-gradient(120deg,#2a0a45 0%,#6d1e6d 38%,#a92a8c 68%,#d6336c 100%);color:#fff;border-radius:22px;padding:14px;margin-bottom:12px;border:1px solid rgba(255,255,255,.4);box-shadow:0 8px 22px rgba(42,10,69,.45)}
 .vip-spark{position:absolute;color:rgba(255,255,255,.9);pointer-events:none;animation:vip-twinkle 2.6s ease-in-out infinite}
 @keyframes vip-twinkle{0%,100%{opacity:.45}50%{opacity:1}}
 /* fix-batch-65: flip card — tap the VIP card to see the benefits on the
@@ -465,9 +482,9 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .vip-face{grid-area:1/1;backface-visibility:hidden;-webkit-backface-visibility:hidden}
 .vip-face.vip-back{transform:rotateY(180deg);background:linear-gradient(300deg,#2a0a45 0%,#6d1e6d 38%,#a92a8c 68%,#d6336c 100%)}
 .vip-front,.vip-back{display:flex;flex-direction:column}
-.vip-flip-hint{margin-top:auto;padding-top:6px;font-size:13px;opacity:.85}
+.vip-flip-hint{margin-top:auto;padding-top:4px;font-size:13px;opacity:.85}
 .vip-back-title{font-size:20px;font-weight:700;font-family:Georgia,serif}
-.vip-benefit{font-size:14px;line-height:1.5;margin-top:3px}
+.vip-benefit{font-size:14px;line-height:1.45;margin-top:2px}
 .vip-benefit.vip-used{opacity:.6}
 /* fix-batch-75: VIP card FRONT is the approved QR preview (Pyae
    2026-11-30). The front now matches the preview: pink → deep purple
