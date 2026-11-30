@@ -1353,13 +1353,14 @@ app.post('/api/vip/preview', authMiddleware, async (req, res, next) => {
   } catch (err) { return next(err); }
 });
 
-// VIP settings (Manage → VIP Settings, manager only). The tiers and
-// thresholds change often, so the admin edits them here instead of asking
-// for a code change. Changes apply to FUTURE orders only.
-app.get('/api/manage/vip-settings', authMiddleware, managerMiddleware, async (_req, res, next) => {
+// VIP settings (Manage → VIP Settings, owner only — fix-batch-80: managers
+// no longer see the VIP tab or grant VIP). The tiers and thresholds change
+// often, so the admin edits them here instead of asking for a code change.
+// Changes apply to FUTURE orders only.
+app.get('/api/manage/vip-settings', authMiddleware, ownerMiddleware, async (_req, res, next) => {
   try { return res.json(await getVipSettings()); } catch (err) { return next(err); }
 });
-app.put('/api/manage/vip-settings', authMiddleware, managerMiddleware, async (req, res, next) => {
+app.put('/api/manage/vip-settings', authMiddleware, ownerMiddleware, async (req, res, next) => {
   try {
     const b = req.body || {};
     const cleanInt = (v, fallback) => {
@@ -1436,6 +1437,24 @@ function syncInStock(p) {
     p.in_stock = Number(p.stock) > 0;
   }
 }
+// fix-batch-80 item 5: when a MANAGED stock runs out, the "ရောင်းမယ်"
+// toggle turns OFF by itself. A qty-0 item already shows "ကုန်ပြီ" and
+// cannot be ordered (syncInStock + stockSufficient), but the toggle stayed
+// ON — so restocking silently resumed selling with nobody re-enabling it.
+// Auto-pausing means restock does NOT resume selling: staff turn the
+// toggle ON manually. Only managed stock (a number) can run out; null =
+// unmanaged, where the toggle is the only control and is never touched
+// here. Unpausing a 0-stock item by hand is allowed — it still shows
+// "ကုန်ပြီ" until it is restocked, because in_stock rules the shop.
+function autoPauseIfSoldOut(p) {
+  if (p.paused) return;
+  if (Array.isArray(p.options) && p.options.length) {
+    if (!p.options.some((o) => o.stock != null)) return; // no managed option stock
+  } else if (p.stock == null) {
+    return; // unmanaged single product
+  }
+  if (!p.in_stock) p.paused = true;
+}
 // Returns a product id when a managed stock cannot cover the quantities, else null.
 function stockSufficient(byId, items) {
   for (const it of items) {
@@ -1462,13 +1481,30 @@ function applyStockChange(byId, items, dir) {
     if (!product) continue;
     const qty = it.qty || 0;
     let changed = false;
+    let ranOut = false; // a managed stock went from >0 to exactly 0 here
     if (Array.isArray(product.options) && product.options.length) {
       const opt = product.options.find((o) => normName(o.label) === normName(it.option_label || ''));
-      if (opt && opt.stock != null) { opt.stock = Math.max(0, Number(opt.stock) + dir * qty); changed = true; }
+      if (opt && opt.stock != null) {
+        const before = Number(opt.stock);
+        opt.stock = Math.max(0, before + dir * qty);
+        if (dir < 0 && before > 0 && opt.stock === 0) ranOut = true;
+        changed = true;
+      }
     } else if (product.stock != null) {
-      product.stock = Math.max(0, Number(product.stock) + dir * qty); changed = true;
+      const before = Number(product.stock);
+      product.stock = Math.max(0, before + dir * qty);
+      if (dir < 0 && before > 0 && product.stock === 0) ranOut = true;
+      changed = true;
     }
-    if (changed) { syncInStock(product); touched++; }
+    if (changed) {
+      syncInStock(product);
+      // fix-batch-80 item 5: an order that empties a managed stock turns
+      // the selling toggle OFF (only when the product is now sold out —
+      // an option product with other options still in stock keeps selling).
+      // Cancels (dir +1) never auto-pause.
+      if (dir < 0 && ranOut) autoPauseIfSoldOut(product);
+      touched++;
+    }
   }
   return touched;
 }
@@ -1776,7 +1812,7 @@ function maskToken(token) {
   return s.slice(0, 8) + '…' + s.slice(-4);
 }
 
-app.get('/api/manage/devices', authMiddleware, managerMiddleware, async (_req, res, next) => {
+app.get('/api/manage/devices', authMiddleware, ownerMiddleware, async (_req, res, next) => {
   try {
     const tokens = await store.listDeviceTokens();
     const staffPhones = await staffPhonesSet();
@@ -1794,7 +1830,7 @@ app.get('/api/manage/devices', authMiddleware, managerMiddleware, async (_req, r
   } catch (err) { return next(err); }
 });
 
-app.post('/api/manage/devices/test-push', authMiddleware, managerMiddleware, async (_req, res, next) => {
+app.post('/api/manage/devices/test-push', authMiddleware, ownerMiddleware, async (_req, res, next) => {
   try {
     const tokens = await store.listDeviceTokens();
     const staffPhones = await staffPhonesSet();
@@ -2381,7 +2417,7 @@ app.patch('/api/manage/users/:phone/password', authMiddleware, managerMiddleware
 // real remaining validity instead of a fresh 1 year. The date is stored at
 // 23:59:59 UTC so the card stays valid through the whole expiry date in
 // Yangon time. Every expiry change is logged (vip_expiry_update).
-app.patch('/api/manage/users/:phone/vip', authMiddleware, managerMiddleware, async (req, res, next) => {
+app.patch('/api/manage/users/:phone/vip', authMiddleware, ownerMiddleware, async (req, res, next) => {
   try {
     const phone = normalizePhone(req.params.phone);
     const user = await store.getUserByPhone(phone);
@@ -2439,7 +2475,7 @@ app.patch('/api/manage/users/:phone/vip', authMiddleware, managerMiddleware, asy
 // Extend a VIP card by one validity period (admin only, manual). Extending
 // from the current expiry (not from today) so remaining days are not lost;
 // an expired card restarts from today.
-app.post('/api/manage/users/:phone/vip-extend', authMiddleware, managerMiddleware, async (req, res, next) => {
+app.post('/api/manage/users/:phone/vip-extend', authMiddleware, ownerMiddleware, async (req, res, next) => {
   try {
     const phone = normalizePhone(req.params.phone);
     const user = await store.getUserByPhone(phone);
@@ -2859,7 +2895,37 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
         if (opt) opt.sku = String(val || '').trim() || null;
       }
     }
+    // fix-batch-80 item 5: a stock edit that runs a managed stock to 0
+    // turns the selling toggle OFF by itself — same rule as an order
+    // emptying the stock. Only when the stock actually transitioned
+    // from >0 to 0 in this request; an explicit paused value in the
+    // same request (e.g. staff unpausing) is respected.
+    let stockRanOut = false;
+    if (stock !== undefined && !Array.isArray(p.options) && before.stock != null && Number(before.stock) > 0 && p.stock === 0) stockRanOut = true;
+    if (option_stock !== undefined && Array.isArray(p.options) && p.options.length) {
+      for (const o of p.options) {
+        const b = before.options.find((x) => normName(x.label) === normName(o.label));
+        if (b && b.stock != null && Number(b.stock) > 0 && o.stock === 0) { stockRanOut = true; break; }
+      }
+    }
     syncInStock(p);
+    if (stockRanOut && paused === undefined) autoPauseIfSoldOut(p);
+    // fix-batch-80 item 5, option 1: unpausing an UNMANAGED product must
+    // restore selling — the toggle is the only control there, and
+    // syncInStock cannot recompute in_stock without a stock number
+    // (pausing had overwritten it to false, and nothing would ever set
+    // it back, so an unpaused no-qty product stayed sold out forever).
+    // Only the unmanaged parts are restored: managed stocks are already
+    // recomputed by syncInStock above, and a pure unpause (no stock
+    // change) never triggers the auto-pause above.
+    if (paused === false && before.paused === true) {
+      if (Array.isArray(p.options) && p.options.length) {
+        for (const o of p.options) if (o.stock == null) o.in_stock = true;
+        p.in_stock = p.options.some((o) => o.in_stock);
+      } else if (p.stock == null) {
+        p.in_stock = true;
+      }
+    }
     await store.saveProduct(p);
     const changes = [];
     if (before.name !== p.name) changes.push(`name: ${before.name} → ${p.name}`);
