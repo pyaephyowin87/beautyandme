@@ -2771,13 +2771,13 @@ async function mgManualSearchCustomer(q) {
       return '<button type="button" class="mo-cust" data-phone="' + esc(u.phone) + '">' +
         '<div style="font-weight:700">' + esc(u.name) + (vip ? ' <span class="status-pill">' + esc(t('mo_vip_member')) + '</span>' : '') + '</div>' +
         '<div class="muted">' + esc(u.phone) + (u.vip_code ? ' • ' + esc(u.vip_code) : '') + ' • ' + (u.orders_count || 0) + ' ' + esc(t('nav_orders')) + '</div>' +
-        (u.address ? '<div class="muted">' + esc(u.address) + '</div>' : '') + '</button>';
+        (u.address || u.last_address ? '<div class="muted">' + esc(u.address || u.last_address) + '</div>' : '') + '</button>';
     }).join('');
     $$('#moCustResults .mo-cust').forEach((b) => b.addEventListener('click', () => {
       const u = list.find((x) => x.phone === b.dataset.phone);
       if (!u) return;
       mgManual.customer = Object.assign({}, u, { vipActive: !!(u.is_vip && u.vip_until && Date.parse(u.vip_until) > Date.now()) });
-      mgManual.isNew = false; mgManual.address = u.address || '';
+      mgManual.isNew = false; mgManual.address = u.address || u.last_address || '';
       $$('#moCustResults .mo-cust').forEach((x) => x.classList.toggle('sel', x === b));
       const nb = $('#moNextBtn');
       if (nb) nb.disabled = false;
@@ -2830,7 +2830,7 @@ async function mgManualSearchProducts(q) {
         (hasOpts ? '<select class="mo-opt" data-pid="' + esc(p.id) + '" style="margin-top:6px;padding:8px;border:1.5px solid var(--line);border-radius:8px;max-width:100%">' +
           p.options.map((o) => '<option value="' + esc(o.label) + '" data-price="' + Number(o.price) + '">' + esc(o.label) + ' — ' + fmt(o.price) + '</option>').join('') + '</select>' : '') +
         '</div>' +
-        '<div class="mo-qty"><input type="number" class="mo-qty-input" data-pid="' + esc(p.id) + '" value="1" min="1" max="99" style="width:52px;padding:8px;border:1.5px solid var(--line);border-radius:8px">' +
+        '<div class="mo-add"><input type="number" class="mo-qty-input" data-pid="' + esc(p.id) + '" value="1" min="1" max="99" style="width:52px;padding:8px;border:1.5px solid var(--line);border-radius:8px">' +
         '<button type="button" class="btn btn-primary" data-mo-add="' + esc(p.id) + '"' + (off ? ' disabled' : '') + '>' + esc(t('mo_add')) + '</button></div></div>';
     }).join('');
     $$('#moProdResults [data-mo-add]').forEach((b) => b.addEventListener('click', () => {

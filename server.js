@@ -2619,6 +2619,17 @@ app.get('/api/manage/users', authMiddleware, managerMiddleware, async (req, res,
         if (o.status !== 'cancelled') lifetimeTotal[key] = (lifetimeTotal[key] || 0) + (Number(o.total) || 0);
       }
     }
+    // fix-batch-86: last delivery address per phone (most recent
+    // non-cancelled order) — manual-order prefill fallback, same rule as
+    // customer checkout (saved account address first, then last order).
+    const lastAddress = {};
+    for (const o of orders) {
+      const key = (o.customer && o.customer.phone) || o.user_phone || '';
+      const addr = o.customer && o.customer.address ? String(o.customer.address).trim() : '';
+      if (!key || !addr || o.status === 'cancelled') continue;
+      const ts = Date.parse(o.created_at || '') || 0;
+      if (!lastAddress[key] || ts >= lastAddress[key].ts) lastAddress[key] = { ts, addr };
+    }
     let list = users.map((u) => ({
       id: u.id,
       name: u.name,
@@ -2635,6 +2646,10 @@ app.get('/api/manage/users', authMiddleware, managerMiddleware, async (req, res,
       // fix-batch-85: the admin manual-order screen prefills the saved
       // delivery address from here (manager-gated endpoint only).
       address: u.address || null,
+      // fix-batch-86: last delivery address (most recent non-cancelled
+      // order) — prefill fallback when the account has no saved address,
+      // same rule as customer checkout (account first, then last order).
+      last_address: (lastAddress[u.phone] && lastAddress[u.phone].addr) || null,
       created_at: u.created_at || null,
     }));
     // VIP filter (fix-batch-58): 'vip' = active VIPs only, 'expiring' =

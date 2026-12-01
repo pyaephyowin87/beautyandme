@@ -633,5 +633,7 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .mo-prod-meta{font-size:12px;color:var(--muted);margin-top:2px}
 .mo-qty{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .mo-qty button{width:30px;height:30px;border-radius:8px;border:1.5px solid var(--line);background:#fff;font-size:16px;line-height:1}
+/* fix-batch-86: search-row add controls — own class so the .mo-qty stepper rule never squeezes the "ထည့်မယ်" button */
+.mo-add{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .mo-temp{background:#FFF8E1;border:1.5px dashed #E6A817;border-radius:12px;padding:14px;margin:12px 0}
 .mo-big{font-size:22px;font-weight:800;letter-spacing:1px}
