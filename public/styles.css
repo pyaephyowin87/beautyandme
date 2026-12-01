@@ -637,3 +637,25 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .mo-add{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .mo-temp{background:#FFF8E1;border:1.5px dashed #E6A817;border-radius:12px;padding:14px;margin:12px 0}
 .mo-big{font-size:22px;font-weight:800;letter-spacing:1px}
+
+/* fix-batch-87 (3): 80mm thermal voucher print — the #voucherPrint
+   container is hidden on screen; in print, everything else hides and
+   only the voucher prints, 80mm wide, black on white (thermal printers
+   are monochrome). */
+#voucherPrint{display:none}
+@media print{
+  @page{size:80mm auto;margin:2mm}
+  body *{visibility:hidden}
+  #voucherPrint,#voucherPrint *{visibility:visible}
+  #voucherPrint{display:block!important;position:absolute;left:0;top:0;width:76mm;background:#fff;color:#000;font-size:12px;line-height:1.45}
+  #voucherPrint .vp-shop{font-size:17px;font-weight:800;text-align:center}
+  #voucherPrint .vp-center{text-align:center}
+  #voucherPrint .vp-title{font-size:14px;font-weight:800;text-align:center;letter-spacing:1px;margin:4px 0}
+  #voucherPrint .vp-div{border-top:1px dashed #000;margin:6px 0}
+  #voucherPrint .vp-row{display:flex;justify-content:space-between;gap:8px}
+  #voucherPrint .vp-row span:last-child{text-align:right}
+  #voucherPrint .vp-item{display:flex;justify-content:space-between;gap:8px}
+  #voucherPrint .vp-item span:last-child{text-align:right;white-space:nowrap}
+  #voucherPrint .vp-total{font-weight:800;font-size:14px;border-top:1px solid #000;margin-top:4px;padding-top:4px}
+  #voucherPrint .vp-note{margin-top:6px}
+}

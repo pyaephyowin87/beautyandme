@@ -2002,7 +2002,10 @@ app.get('/api/orders', authMiddleware, async (req, res, next) => {
 function stripOrderPrivate(o) {
   const { screenshot_path: _sp, pos_voucher: _pv, ...rest } = o;
   void _sp; void _pv;
-  return rest;
+  // fix-batch-87: the customer detail needs to know a screenshot exists
+  // (to show it) — the image itself is never inlined here, only fetched
+  // from the customer screenshot endpoint after an ownership check.
+  return { ...rest, has_screenshot: Boolean(o.screenshot_path) };
 }
 
 app.get('/api/orders/:id', authMiddleware, async (req, res, next) => {
@@ -2014,6 +2017,36 @@ app.get('/api/orders/:id', authMiddleware, async (req, res, next) => {
       || (order.customer && order.customer.phone === req.user.phone);
     if (!isManager && !isOwner) return res.status(403).json({ error: 'forbidden' });
     return res.json({ order: stripOrderPrivate(order) });
+  } catch (err) { return next(err); }
+});
+
+// fix-batch-87: the customer sees their own order's transfer screenshot
+// in My Orders (uploaded at checkout, or attached later by the admin).
+// Same ownership check as GET /api/orders/:id — a stranger gets 403,
+// and the image is never listed in any order response.
+app.get('/api/orders/:id/screenshot', authMiddleware, async (req, res, next) => {
+  try {
+    const order = await store.getOrder(req.params.id);
+    if (!order) return res.status(404).json({ error: 'order_not_found' });
+    const isManager = await isManagerPhone(req.user.phone);
+    const isOwner = order.user_id === req.user.id
+      || (order.customer && order.customer.phone === req.user.phone);
+    if (!isManager && !isOwner) return res.status(403).json({ error: 'forbidden' });
+    if (!order.screenshot_path) return res.status(404).json({ error: 'screenshot_not_found' });
+    const shot = await store.getScreenshot(order.id);
+    if (shot) {
+      const m = String(shot).match(/^data:(image\/[a-z]+);base64,(.+)$/);
+      if (m) {
+        res.setHeader('Content-Type', m[1]);
+        return res.send(Buffer.from(m[2], 'base64'));
+      }
+    }
+    const file = path.join(store.uploadsDir, `${order.id}.jpg`);
+    if (fs.existsSync(file)) {
+      res.setHeader('Content-Type', 'image/jpeg');
+      return res.sendFile(file);
+    }
+    return res.status(404).json({ error: 'screenshot_not_found' });
   } catch (err) { return next(err); }
 });
 
@@ -2338,6 +2371,74 @@ app.patch('/api/manage/orders/:id/pos-voucher', authMiddleware, orderStaffMiddle
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
     await logActivity(req, 'order_pos_voucher', 'order', order.id, `POS voucher: ${oldValue || '—'} → ${value || '—'}`);
+    return res.json({ order: adminOrderShape(order) });
+  } catch (err) { return next(err); }
+});
+
+// fix-batch-87 (1): admin note / remark on an order — customer-visible
+// (the customer reads it in My Orders and on the printed voucher).
+// Owner/manager only. Empty clears it. A remark is not money, so it can
+// be edited any time, even on a delivered order. Logged in Activity.
+app.patch('/api/manage/orders/:id/note', authMiddleware, managerMiddleware, async (req, res, next) => {
+  try {
+    const order = await store.getOrder(req.params.id);
+    if (!order) return res.status(404).json({ error: 'order_not_found' });
+    const raw = req.body && req.body.admin_note;
+    const value = raw == null ? '' : String(raw).trim();
+    if (value.length > 500) return res.status(400).json({ error: 'admin_note_too_long' });
+    const oldValue = order.admin_note || '';
+    order.admin_note = value || null;
+    order.updated_at = new Date().toISOString();
+    await store.saveOrder(order);
+    await logActivity(req, 'order_admin_note', 'order', order.id, `Admin note: ${oldValue || '—'} → ${value || '—'}`);
+    return res.json({ order: adminOrderShape(order) });
+  } catch (err) { return next(err); }
+});
+
+// fix-batch-87 (2): attach a transfer screenshot to an existing order
+// after the fact — a pending transfer whose screenshot the customer sent
+// in Messenger. Owner/manager only. Same storage + limits as checkout
+// (fb81): the client downscales to 1280 JPEG 0.82 first; the server
+// rejects decoded images over 2MB, and oversized JSON bodies get the
+// clean 413 from the error handler. Stored in the DB (never on disk).
+// A failed upload never changes the order.
+app.post('/api/manage/orders/:id/screenshot', authMiddleware, managerMiddleware, async (req, res, next) => {
+  try {
+    const order = await store.getOrder(req.params.id);
+    if (!order) return res.status(404).json({ error: 'order_not_found' });
+    const pay = order.payment || {};
+    if (pay.method !== 'transfer') return res.status(400).json({ error: 'not_transfer_order' });
+    const dataUrl = req.body && req.body.screenshot_data;
+    const m = String(dataUrl || '').match(/^data:(image\/[a-z]+);base64,(.+)$/);
+    if (!m) return res.status(400).json({ error: 'invalid_screenshot' });
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: 'screenshot_too_large' });
+    await store.saveScreenshot(order.id, String(dataUrl));
+    order.screenshot_path = 'db';
+    order.updated_at = new Date().toISOString();
+    await store.saveOrder(order);
+    await logActivity(req, 'order_screenshot', 'order', order.id, 'Transfer screenshot attached');
+    return res.json({ order: adminOrderShape(order) });
+  } catch (err) { return next(err); }
+});
+
+// fix-batch-87 (2b): mark a transfer order paid / pending after the
+// fact. Owner/manager only. Deliberately independent of the screenshot —
+// the admin may have verified the payment in the bank app instead.
+app.patch('/api/manage/orders/:id/transfer', authMiddleware, managerMiddleware, async (req, res, next) => {
+  try {
+    const order = await store.getOrder(req.params.id);
+    if (!order) return res.status(404).json({ error: 'order_not_found' });
+    const pay = order.payment || {};
+    if (pay.method !== 'transfer') return res.status(400).json({ error: 'not_transfer_order' });
+    const value = req.body && req.body.transfer_status;
+    if (value !== 'paid' && value !== 'pending') return res.status(400).json({ error: 'invalid_transfer_status' });
+    const oldValue = pay.transfer_status || 'pending';
+    if (oldValue === value) return res.json({ order: adminOrderShape(order) });
+    order.payment = { ...pay, transfer_status: value };
+    order.updated_at = new Date().toISOString();
+    await store.saveOrder(order);
+    await logActivity(req, 'order_transfer', 'order', order.id, `Transfer: ${oldValue} → ${value}`);
     return res.json({ order: adminOrderShape(order) });
   } catch (err) { return next(err); }
 });

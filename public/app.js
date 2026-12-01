@@ -141,6 +141,11 @@ const I18N = {
     pos_voucher: 'POS voucher နံပါတ်', pos_voucher_hint: 'POS က ဖြတ်ထားတဲ့ voucher နံပါတ်', pos_voucher_missing: 'POS မဖြတ်ရသေးပါ', action_order_pos_voucher: 'POS voucher နံပါတ် ထည့်တယ်',
     all_statuses: 'Status အားလုံး', change_status: 'Status ပြောင်းမယ်', status_changed: 'Status ပြောင်းပြီးပါပြီ',
     screenshot: 'ငွေလွှဲ Screenshot', no_screenshot: 'Screenshot မရှိပါ',
+    admin_note: 'Admin မှတ်ချက်', admin_note_hint: 'Customer က မြင်ရမယ် — ဥပမာ ပို့ခင် ဖုန်းဆက်ပါ၊ လက်ဆောင်ထုပ်ပေးပါ', admin_note_placeholder: 'Customer အတွက် မှတ်ချက် ရေးပါ…', admin_note_too_long: 'မှတ်ချက် အရမ်းရှည်နေပါတယ် (အက္ခရာ ၅၀၀ အတွင်း)',
+    action_order_admin_note: 'Admin မှတ်ချက် ရေးတယ်', action_order_screenshot: 'ငွေလွှဲ Screenshot ထည့်တယ်', action_order_transfer: 'ငွေလွှဲ အခြေအနေ ပြောင်းတယ်',
+    upload_screenshot: 'Screenshot တင်မယ်', screenshot_upload_hint: 'Messenger ကနေ ရထားတဲ့ screenshot ကို ရွေးပြီး တင်ပါ — ပြီးရင် အောက်က ငွေလွှဲပြီးပြီ ကို ရွေးပါ',
+    transfer_paid: 'ငွေလွှဲပြီးပြီ', transfer_pending: 'ငွေလွှဲဖို့ ကျန်သေးတယ်', not_transfer_order: 'ဒီ order က Bank / Pay လွှဲတာ မဟုတ်ပါ',
+    print_voucher: 'Print ထုတ်မယ်', print_hint: 'ဆိုင်က thermal printer ကို browser print ကနေ ထုတ်မယ် (80mm စာရွက်)',
     new_password: 'Password အသစ်', set_password: 'Password ချိန်းမယ်', password_changed: 'Password အသစ် ချိန်းပြီးပါပြီ — customer ကို အသစ်ကို ပြောပေးပါ',
     manager: 'Manager', owner: 'Owner', make_manager: 'Manager ပေးမယ်', remove_manager: 'Manager ဖြုတ်မယ်',
     managers_title: 'Manager များ', add_manager_ph: 'ဖုန်းနံပါတ် ထည့်ပါ (အရင် register လုပ်ထားရမယ်)',
@@ -360,6 +365,11 @@ const I18N = {
     pos_voucher: 'POS voucher no.', pos_voucher_hint: 'Voucher no. from the POS', pos_voucher_missing: 'POS not yet', action_order_pos_voucher: 'Set the POS voucher no.',
     all_statuses: 'All statuses', change_status: 'Change status', status_changed: 'Status updated',
     screenshot: 'Payment screenshot', no_screenshot: 'No screenshot',
+    admin_note: 'Admin note', admin_note_hint: 'The customer will see this — e.g. call before delivery, gift wrap', admin_note_placeholder: 'Write a note for the customer…', admin_note_too_long: 'Note is too long (max 500 characters)',
+    action_order_admin_note: 'Wrote an admin note', action_order_screenshot: 'Attached a transfer screenshot', action_order_transfer: 'Changed transfer status',
+    upload_screenshot: 'Upload screenshot', screenshot_upload_hint: 'Pick the screenshot from Messenger and upload it — then mark the transfer as paid below',
+    transfer_paid: 'Transfer received', transfer_pending: 'Transfer pending', not_transfer_order: 'This order is not a bank / pay transfer',
+    print_voucher: 'Print voucher', print_hint: 'Prints to the shop thermal printer via the browser print dialog (80mm paper)',
     new_password: 'New password', set_password: 'Set password', password_changed: 'Password changed — tell the customer the new one',
     manager: 'Manager', owner: 'Owner', make_manager: 'Make manager', remove_manager: 'Remove manager',
     managers_title: 'Managers', add_manager_ph: 'Enter phone number (must be registered first)',
@@ -2334,6 +2344,9 @@ async function openOrderDetail(id) {
         (c.address ? '<div class="line"><span>' + esc(t('address')) + '</span><span>' + esc(c.address) + '</span></div>' : '') : '') +
       // fix-batch-79 item 3: the customer's own note, highlighted.
       (o.note ? '<div class="order-note"><div class="order-note-label">' + esc(t('order_note')) + '</div>' + esc(o.note) + '</div>' : '') +
+      // fix-batch-87 (1): the admin's remark on this order — the customer
+      // reads it here (and the admin writes it in the Manage detail).
+      (o.admin_note ? '<div class="order-note"><div class="order-note-label">' + esc(t('admin_note')) + '</div>' + esc(o.admin_note) + '</div>' : '') +
       (o.delivery && o.delivery.method ? '<div class="line"><span>' + esc(t('delivery')) + '</span><strong>' + esc(deliveryLabel(o.delivery.method)) + '</strong></div>' : '') +
       '<hr>' +
       items.map((it) => {
@@ -2342,9 +2355,15 @@ async function openOrderDetail(id) {
       }).join('') +
       '<hr>' +
       '<div class="line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(o.subtotal) + '</span></div>' +
+      ((o.vip_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('vip_discount')) + (o.vip_pct ? ' ' + o.vip_pct + '%' : '') + '</span><span>−' + fmt(o.vip_discount) + '</span></div>' : '') +
       (o.discount ? '<div class="line"><span>' + esc(t('discount')) + '</span><span>−' + fmt(o.discount) + '</span></div>' : '') +
       '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(o.total) + '</strong></div>' +
-      '<div class="delivery-line">' + esc(o.delivery_note || (o.delivery_fee != null && o.delivery_fee > 0 ? t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery') : '')) + '</div>';
+      '<div class="delivery-line">' + esc(o.delivery_note || (o.delivery_fee != null && o.delivery_fee > 0 ? t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery') : '')) + '</div>' +
+      // fix-batch-87 (2): the transfer screenshot — uploaded at checkout,
+      // or attached later by the admin. Fetched from the customer
+      // screenshot endpoint (ownership-checked), never inlined.
+      (o.has_screenshot ? '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('screenshot')) + '</div><img id="custShotImg" alt="" style="width:100%;border-radius:10px;border:1px solid var(--line)" hidden>' : '');
+    if (o.has_screenshot) loadCustomerScreenshot(o.id);
   } catch (e) {
     $('#orderBody').innerHTML = '<div class="error-box">' + esc(t('error_load')) + '</div>';
   }
@@ -2870,11 +2889,31 @@ async function openAdminOrder(id) {
     const vipScan = vipBarcodePayload(o.vip_code, o.vip_until);
     const showVipScan = !!(vipScan && ((o.vip_discount || 0) > 0 || o.vip_is_vip));
     const isOwner = state.user && (state.user.is_owner || state.user.phone === '095117366');
+    const isManager = !!(state.user && state.user.is_manager);
+    // fix-batch-87: transfer orders get the screenshot upload + paid /
+    // pending controls (manager only); other orders keep the old display.
+    const isTransfer = pay.method === 'transfer';
+    const shotSection = isTransfer
+      ? '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('screenshot')) + '</div>' +
+        (o.has_screenshot
+          ? '<img id="adminShotImg" alt="" style="width:100%;border-radius:10px;border:1px solid var(--line)" hidden>'
+          : '<div class="empty" id="adminShotEmpty">' + esc(t('no_screenshot')) + '</div>') +
+        (isManager
+          ? '<div class="field" style="margin-top:10px"><label>' + esc(t('upload_screenshot')) + '</label><input id="adminShotInput" type="file" accept="image/*"><div class="muted" style="font-size:12px;margin-top:4px">' + esc(t('screenshot_upload_hint')) + '</div></div>' +
+            '<div class="row-flex" style="margin-top:6px"><button type="button" class="btn btn-primary" id="adminShotUpload">' + esc(t('upload_screenshot')) + '</button><span id="adminShotMsg" style="font-size:13px;color:var(--muted)"></span></div>' +
+            '<div style="margin-top:10px"><div class="muted" style="font-size:13px;margin-bottom:6px">' + esc(t('transfer')) + '</div><div class="row-flex">' +
+            '<button type="button" class="btn ' + (pay.transfer_status === 'paid' ? 'btn-primary' : 'btn-outline') + '" data-transferstatus="paid">' + esc(t('transfer_paid')) + '</button>' +
+            '<button type="button" class="btn ' + (pay.transfer_status === 'paid' ? 'btn-outline' : 'btn-primary') + '" data-transferstatus="pending">' + esc(t('transfer_pending')) + '</button></div></div>'
+          : '')
+      : (o.has_screenshot
+        ? '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('screenshot')) + '</div><img id="adminShotImg" alt="" style="width:100%;border-radius:10px;border:1px solid var(--line)" hidden>'
+        : '<hr><div class="empty">' + esc(t('no_screenshot')) + '</div>');
     $('#orderBody').innerHTML =
       '<div class="line"><span>' + esc(t('order_id')) + '</span><strong>' + esc(o.id) + '</strong></div>' +
       (o.created_by_admin ? '<div class="line"><span>' + esc(t('mo_created_by')) + '</span><span>' + esc(t('admin_created')) + (o.created_by_phone ? ' — ' + esc(o.created_by_phone) : '') + '</span></div>' : '') +
       '<div class="line"><span>' + esc(t('status')) + '</span><span class="status-pill" id="adminOrderPill">' + esc(statusLabel(o.status)) + '</span></div>' +
       (isOwner ? '<div style="margin-top:10px"><button type="button" class="btn btn-outline btn-block" id="adminHistoryBtn">' + esc(t('view_history')) + '</button></div>' : '') +
+      '<div style="margin-top:10px"><button type="button" class="btn btn-outline btn-block" id="adminPrintBtn">🖨️ ' + esc(t('print_voucher')) + '</button><div class="muted" style="font-size:12px;margin-top:4px">' + esc(t('print_hint')) + '</div></div>' +
       '<div class="line"><span>' + esc(t('date')) + '</span><span>' + esc(fmtDate(o.created_at)) + '</span></div>' +
       ((c.name || c.phone || c.address) ?
         '<hr>' +
@@ -2885,8 +2924,15 @@ async function openAdminOrder(id) {
       // address — the voucher cutter sees it before packing and can tell
       // the delivery (date, no voucher, office hours, ...).
       (o.note ? '<div class="order-note"><div class="order-note-label">' + esc(t('order_note')) + '</div>' + esc(o.note) + '</div>' : '') +
+      // fix-batch-87 (1): admin note — managers edit it here (the customer
+      // sees it in My Orders and on the printed voucher); everyone else
+      // who can open the order just reads it.
+      (isManager
+        ? '<div class="field" style="margin-top:10px"><label>' + esc(t('admin_note')) + '</label><textarea id="adminNoteInput" rows="2" maxlength="500" placeholder="' + esc(t('admin_note_placeholder')) + '">' + esc(o.admin_note || '') + '</textarea><div class="muted" style="font-size:12px;margin-top:4px">' + esc(t('admin_note_hint')) + '</div></div>' +
+          '<div class="row-flex" style="margin-top:6px"><button type="button" class="btn btn-primary" id="adminNoteSave">' + esc(t('save')) + '</button><span id="adminNoteMsg" style="font-size:13px;color:var(--muted)"></span></div>'
+        : (o.admin_note ? '<div class="order-note"><div class="order-note-label">' + esc(t('admin_note')) + '</div>' + esc(o.admin_note) + '</div>' : '')) +
       (o.delivery && o.delivery.method ? '<div class="line"><span>' + esc(t('delivery')) + '</span><strong>' + esc(deliveryLabel(o.delivery.method)) + '</strong></div>' : '') +
-      (pay.method ? '<div class="line"><span>' + esc(t('payment')) + '</span><span>' + esc(t(pay.method)) + (pay.account ? ' — ' + esc(pay.account) : '') + '</span></div>' : '') +
+      (pay.method ? '<div class="line"><span>' + esc(t('payment')) + '</span><span>' + esc(t(pay.method)) + (pay.account ? ' — ' + esc(pay.account) : '') + (pay.method === 'transfer' ? ' — <span id="adminTransferState">' + esc(t(pay.transfer_status === 'paid' ? 'transfer_paid' : 'transfer_pending')) + '</span>' : '') + '</span></div>' : '') +
       '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('pos_voucher')) + '</div>' +
       '<div class="row-flex"><input id="adminPosVoucher" type="text" placeholder="' + esc(t('pos_voucher_hint')) + '" value="' + esc(o.pos_voucher || '') + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:140px">' +
       '<button type="button" class="btn btn-primary" id="adminPosSave">' + esc(t('save')) + '</button></div>' +
@@ -2905,16 +2951,88 @@ async function openAdminOrder(id) {
       '<div id="adminCouponNote" style="margin-top:6px;font-size:13px;color:var(--muted)"></div>' : '') +
       '<hr>' +
       '<div class="line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(o.subtotal) + '</span></div>' +
+      ((o.vip_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('vip_discount')) + (o.vip_pct ? ' ' + o.vip_pct + '%' : '') + '</span><span>−' + fmt(o.vip_discount) + '</span></div>' : '') +
       (o.discount ? '<div class="line"><span>' + esc(t('discount')) + '</span><span>−' + fmt(o.discount) + '</span></div>' : '') +
       '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(o.total) + '</strong></div>' +
       '<div class="delivery-line">' + esc(o.delivery_note || (o.delivery_fee != null && o.delivery_fee > 0 ? t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery') : '')) + '</div>' +
-      (o.has_screenshot
-        ? '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('screenshot')) + '</div><img id="adminShotImg" alt="" style="width:100%;border-radius:10px;border:1px solid var(--line)" hidden>'
-        : '<hr><div class="empty">' + esc(t('no_screenshot')) + '</div>') +
+      shotSection +
       '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('change_status')) + '</div>' +
       '<div class="row-flex" style="flex-wrap:wrap">' + ORDER_STATUSES.map((s) =>
         '<button type="button" class="btn ' + (o.status === s ? 'btn-primary' : 'btn-outline') + '" data-mgstatus="' + s + '">' + esc(statusLabel(s)) + '</button>').join('') + '</div>';
     if (o.has_screenshot) loadAdminScreenshot(o.id);
+    // fix-batch-87 (3): print the voucher on the shop's 80mm thermal
+    // printer via the browser print dialog — anyone who can open the
+    // order can print it (no server call, no new version needed later).
+    const printBtn = $('#adminPrintBtn');
+    if (printBtn) printBtn.addEventListener('click', () => printVoucher(o, vipScan, showVipScan));
+    // fix-batch-87 (1): save the admin note. Same-value PATCH, so it is
+    // idempotent (fb83) and safe to retry after a slow-request abort.
+    const noteSaveBtn = $('#adminNoteSave');
+    if (noteSaveBtn) noteSaveBtn.addEventListener('click', async () => {
+      const input = $('#adminNoteInput');
+      const msg = $('#adminNoteMsg');
+      try {
+        const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/note', { method: 'PATCH', body: JSON.stringify({ admin_note: input ? input.value : '' }), idempotent: true });
+        o.admin_note = res.order ? res.order.admin_note : (input ? input.value.trim() : '');
+        if (msg) msg.textContent = t('saved');
+        toast(t('saved'));
+        loadMgOrders(true);
+      } catch (e) {
+        if (msg) msg.textContent = t(e && e.data && e.data.error === 'admin_note_too_long' ? 'admin_note_too_long' : 'error_load');
+      }
+    });
+    // fix-batch-87 (2): upload a transfer screenshot after the fact.
+    // Same fb81 rules as checkout: downscale to 1280 JPEG 0.82 first
+    // (raw fallback if compression fails), server rejects decoded images
+    // over 2MB, oversized bodies get the clean 413. NOT idempotent —
+    // a creation-style POST must never retry after a timeout abort.
+    const shotUploadBtn = $('#adminShotUpload');
+    if (shotUploadBtn) shotUploadBtn.addEventListener('click', async () => {
+      const input = $('#adminShotInput');
+      const msg = $('#adminShotMsg');
+      const file = input && input.files && input.files[0];
+      if (!file || !file.type || file.type.indexOf('image/') !== 0) { if (msg) msg.textContent = t('screenshot'); return; }
+      if (msg) msg.textContent = t('loading');
+      let dataUrl;
+      try { dataUrl = await downscaleImage(file, 1280); }
+      catch (e) {
+        const reader = new FileReader();
+        dataUrl = await new Promise((resolve, reject) => {
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('bad_image'));
+          reader.readAsDataURL(file);
+        });
+      }
+      try {
+        await api('/manage/orders/' + encodeURIComponent(o.id) + '/screenshot', { method: 'POST', body: JSON.stringify({ screenshot_data: dataUrl }) });
+        o.has_screenshot = true;
+        const empty = $('#adminShotEmpty');
+        if (empty) empty.outerHTML = '<img id="adminShotImg" alt="" style="width:100%;border-radius:10px;border:1px solid var(--line)" hidden>';
+        loadAdminScreenshot(o.id);
+        if (msg) msg.textContent = t('saved');
+        toast(t('saved'));
+        loadMgOrders(true);
+      } catch (e) {
+        if (msg) msg.textContent = (e.status === 413 || (e.data && (e.data.error === 'payload_too_large' || e.data.error === 'screenshot_too_large'))) ? t('screenshot_too_big') : t('error_load');
+      }
+    });
+    // fix-batch-87 (2b): mark the transfer paid / pending. Same-value
+    // PATCH, so idempotent (fb83).
+    $$('[data-transferstatus]').forEach((b) => b.addEventListener('click', async () => {
+      const value = b.dataset.transferstatus;
+      try {
+        const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/transfer', { method: 'PATCH', body: JSON.stringify({ transfer_status: value }), idempotent: true });
+        if (res.order && res.order.payment) o.payment = res.order.payment;
+        $$('[data-transferstatus]').forEach((x) => {
+          x.classList.toggle('btn-primary', x.dataset.transferstatus === value);
+          x.classList.toggle('btn-outline', x.dataset.transferstatus !== value);
+        });
+        const stateEl = $('#adminTransferState');
+        if (stateEl) stateEl.textContent = t(value === 'paid' ? 'transfer_paid' : 'transfer_pending');
+        toast(t('saved'));
+        loadMgOrders(true);
+      } catch (e) { toast(t('error_load')); }
+    }));
     // POS voucher number (fix-batch-46): staff type the UltimatePOS
     // voucher no. here; it is staff-only and activity-logged.
     const posInput = $('#adminPosVoucher');
@@ -3103,6 +3221,82 @@ async function loadAdminScreenshot(orderId) {
     const blob = await res.blob();
     if (img) { img.src = URL.createObjectURL(blob); img.hidden = false; }
   } catch (e) { /* no screenshot to show */ }
+}
+
+// fix-batch-87 (2): the customer sees their own order's screenshot in
+// My Orders — same image as the admin view, fetched from the customer
+// screenshot endpoint (ownership-checked on the server).
+async function loadCustomerScreenshot(orderId) {
+  try {
+    const res = await fetch('/api/orders/' + encodeURIComponent(orderId) + '/screenshot', { headers: { 'Authorization': 'Bearer ' + state.token } });
+    const img = $('#custShotImg');
+    if (!res.ok) {
+      if (img) img.outerHTML = '<div class="empty">' + esc(t('no_screenshot')) + '</div>';
+      return;
+    }
+    const blob = await res.blob();
+    if (img) { img.src = URL.createObjectURL(blob); img.hidden = false; }
+  } catch (e) { /* no screenshot to show */ }
+}
+
+/* ---------------- fix-batch-87 (3): print the voucher on an 80mm
+   thermal printer ----------------
+   The shop's thermal printer is on the laptop, not in the app — so the
+   print goes through the browser's print dialog (window.print), which
+   picks the installed thermal printer and 80mm paper. The layout is a
+   plain black-on-white 80mm voucher: no app chrome, no colours (thermal
+   printers are monochrome), delivery fee as a separate "pay on delivery"
+   line — NEVER added to the total. The #voucherPrint container is
+   display:none on screen and only appears in @media print (styles.css),
+   so printing never shows the shop page behind it. */
+function voucherPrintHTML(o, vipScan, showVipScan) {
+  const c = o.customer || {};
+  const pay = o.payment || {};
+  const items = o.items || [];
+  const row = (label, value) => '<div class="vp-row"><span>' + esc(label) + '</span><span>' + esc(value) + '</span></div>';
+  const lines = [];
+  lines.push('<div class="vp-shop">Beauty &amp; Me</div>');
+  lines.push('<div class="vp-center">တိုက် ၇ အခန်း ၂၊ ယုဇနအိမ်ယာ၊ သံသုမာလမ်းမကြီး</div>');
+  lines.push('<div class="vp-center">ဖုန်း: 09765117366 · နေ့စဉ် မနက် ၉ နာရီ – ညနေ ၆ နာရီ</div>');
+  lines.push('<div class="vp-div"></div>');
+  lines.push('<div class="vp-title">VOUCHER</div>');
+  lines.push(row(t('order_id'), o.id));
+  lines.push(row(t('date'), fmtDate(o.created_at)));
+  lines.push(row(t('status'), statusLabel(o.status)));
+  if (c.name) lines.push(row(t('name'), c.name));
+  if (c.phone) lines.push(row(t('phone'), c.phone));
+  if (c.address) lines.push(row(t('address'), c.address));
+  if (o.delivery && o.delivery.method) lines.push(row(t('delivery'), deliveryLabel(o.delivery.method)));
+  lines.push(row(t('payment'), t(pay.method) + (pay.method === 'transfer' ? ' — ' + t(pay.transfer_status === 'paid' ? 'transfer_paid' : 'transfer_pending') : '') + (pay.account ? ' — ' + pay.account : '')));
+  if (o.pos_voucher) lines.push(row(t('pos_voucher'), o.pos_voucher));
+  if (showVipScan && vipScan) lines.push(row(t('vip_scan_code'), vipScan));
+  lines.push('<div class="vp-div"></div>');
+  items.forEach((it) => {
+    const lineTotal = it.line_total != null ? it.line_total : (it.unit_price != null ? it.unit_price : (it.price || 0)) * (it.qty || 1);
+    lines.push('<div class="vp-item"><span>' + esc((it.product_name || it.name || it.product_id) + (it.option_label ? ' (' + it.option_label + ')' : '') + ' × ' + (it.qty || 1)) + '</span><span>' + esc(fmt(lineTotal)) + '</span></div>');
+  });
+  lines.push('<div class="vp-div"></div>');
+  lines.push(row(t('subtotal'), fmt(o.subtotal)));
+  if (o.vip_discount) lines.push(row(t('vip_discount') + (o.vip_pct ? ' ' + o.vip_pct + '%' : ''), '−' + fmt(o.vip_discount)));
+  if (o.discount) lines.push(row(t('discount'), '−' + fmt(o.discount)));
+  lines.push('<div class="vp-row vp-total"><span>' + esc(t('total')) + '</span><span>' + esc(fmt(o.total)) + '</span></div>');
+  if (o.delivery_fee != null && o.delivery_fee > 0) lines.push('<div class="vp-center">' + esc(t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery')) + '</div>');
+  if (o.note) lines.push('<div class="vp-note"><strong>' + esc(t('order_note')) + ':</strong> ' + esc(o.note) + '</div>');
+  if (o.admin_note) lines.push('<div class="vp-note"><strong>' + esc(t('admin_note')) + ':</strong> ' + esc(o.admin_note) + '</div>');
+  lines.push('<div class="vp-div"></div>');
+  lines.push('<div class="vp-center">ကျေးဇူးတင်ပါတယ်!</div>');
+  return lines.join('');
+}
+
+function printVoucher(o, vipScan, showVipScan) {
+  let box = $('#voucherPrint');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'voucherPrint';
+    document.body.appendChild(box);
+  }
+  box.innerHTML = voucherPrintHTML(o, vipScan, showVipScan);
+  window.print();
 }
 
 /* ---------------- manage: users ---------------- */
