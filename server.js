@@ -2443,6 +2443,21 @@ app.patch('/api/manage/orders/:id/transfer', authMiddleware, managerMiddleware, 
   } catch (err) { return next(err); }
 });
 
+// fix-batch-88: log a voucher print in the Activity log — who cut this
+// voucher, and when. Owner/manager/sale staff (anyone who can open the
+// order). Deliberately does NOT touch the order record: no field, status,
+// total or timestamp changes, so a print can never alter a voucher. The
+// client calls it fire-and-forget when Print is tapped, so the print
+// dialog opens even if the call fails.
+app.post('/api/manage/orders/:id/print', authMiddleware, orderStaffMiddleware, async (req, res, next) => {
+  try {
+    const order = await store.getOrder(req.params.id);
+    if (!order) return res.status(404).json({ error: 'order_not_found' });
+    await logActivity(req, 'order_print', 'order', order.id, `Printed by ${req.user.name || req.user.phone}`);
+    return res.json({ ok: true });
+  } catch (err) { return next(err); }
+});
+
 // Admin edits an order's items (add / remove / change qty). Only while the
 // order is still open (not delivered / cancelled). Lines already in the
 // order keep their snapshot unit price — only the quantity changes; NEW

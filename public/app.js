@@ -142,7 +142,7 @@ const I18N = {
     all_statuses: 'Status အားလုံး', change_status: 'Status ပြောင်းမယ်', status_changed: 'Status ပြောင်းပြီးပါပြီ',
     screenshot: 'ငွေလွှဲ Screenshot', no_screenshot: 'Screenshot မရှိပါ',
     admin_note: 'Admin မှတ်ချက်', admin_note_hint: 'Customer က မြင်ရမယ် — ဥပမာ ပို့ခင် ဖုန်းဆက်ပါ၊ လက်ဆောင်ထုပ်ပေးပါ', admin_note_placeholder: 'Customer အတွက် မှတ်ချက် ရေးပါ…', admin_note_too_long: 'မှတ်ချက် အရမ်းရှည်နေပါတယ် (အက္ခရာ ၅၀၀ အတွင်း)',
-    action_order_admin_note: 'Admin မှတ်ချက် ရေးတယ်', action_order_screenshot: 'ငွေလွှဲ Screenshot ထည့်တယ်', action_order_transfer: 'ငွေလွှဲ အခြေအနေ ပြောင်းတယ်',
+    action_order_admin_note: 'Admin မှတ်ချက် ရေးတယ်', action_order_screenshot: 'ငွေလွှဲ Screenshot ထည့်တယ်', action_order_transfer: 'ငွေလွှဲ အခြေအနေ ပြောင်းတယ်', action_order_print: 'Voucher print ထုတ်တယ်',
     upload_screenshot: 'Screenshot တင်မယ်', screenshot_upload_hint: 'Messenger ကနေ ရထားတဲ့ screenshot ကို ရွေးပြီး တင်ပါ — ပြီးရင် အောက်က ငွေလွှဲပြီးပြီ ကို ရွေးပါ',
     transfer_paid: 'ငွေလွှဲပြီးပြီ', transfer_pending: 'ငွေလွှဲဖို့ ကျန်သေးတယ်', not_transfer_order: 'ဒီ order က Bank / Pay လွှဲတာ မဟုတ်ပါ',
     print_voucher: 'Print ထုတ်မယ်', print_hint: 'ဆိုင်က thermal printer ကို browser print ကနေ ထုတ်မယ် (80mm စာရွက်)',
@@ -226,7 +226,7 @@ const I18N = {
     mo_address_required: 'လိပ်စာ ဖြည့်ပါ (သို့) ဆိုင်လာယူ ရွေးပါ',
     mo_name_required: 'နာမည် ဖြည့်ပါ',
     mo_phone_invalid: 'ဖုန်းနံပါတ် မမှန်ပါ (09xxxxxxxxx)',
-    mo_created_by: 'ဖွင့်ပေးသူ',
+    mo_created_by: 'ဖွင့်ပေးသူ', printed_by: 'ထုတ်ပေးသူ',
     mo_add: 'ထည့်မယ်',
     mo_transfer_paid: 'ငွေလွှဲပြီးပြီ',
     mo_transfer_pending: 'ငွေလွှဲဖို့ ကျန်သေးတယ်',
@@ -366,7 +366,7 @@ const I18N = {
     all_statuses: 'All statuses', change_status: 'Change status', status_changed: 'Status updated',
     screenshot: 'Payment screenshot', no_screenshot: 'No screenshot',
     admin_note: 'Admin note', admin_note_hint: 'The customer will see this — e.g. call before delivery, gift wrap', admin_note_placeholder: 'Write a note for the customer…', admin_note_too_long: 'Note is too long (max 500 characters)',
-    action_order_admin_note: 'Wrote an admin note', action_order_screenshot: 'Attached a transfer screenshot', action_order_transfer: 'Changed transfer status',
+    action_order_admin_note: 'Wrote an admin note', action_order_screenshot: 'Attached a transfer screenshot', action_order_transfer: 'Changed transfer status', action_order_print: 'Printed a voucher',
     upload_screenshot: 'Upload screenshot', screenshot_upload_hint: 'Pick the screenshot from Messenger and upload it — then mark the transfer as paid below',
     transfer_paid: 'Transfer received', transfer_pending: 'Transfer pending', not_transfer_order: 'This order is not a bank / pay transfer',
     print_voucher: 'Print voucher', print_hint: 'Prints to the shop thermal printer via the browser print dialog (80mm paper)',
@@ -450,7 +450,7 @@ const I18N = {
     mo_address_required: 'Please enter an address or choose pickup',
     mo_name_required: 'Please enter a name',
     mo_phone_invalid: 'Invalid phone number (09xxxxxxxxx)',
-    mo_created_by: 'Created by',
+    mo_created_by: 'Created by', printed_by: 'Printed by',
     mo_add: 'Add',
     mo_transfer_paid: 'Already transferred',
     mo_transfer_pending: 'Transfer pending',
@@ -2962,7 +2962,8 @@ async function openAdminOrder(id) {
     if (o.has_screenshot) loadAdminScreenshot(o.id);
     // fix-batch-87 (3): print the voucher on the shop's 80mm thermal
     // printer via the browser print dialog — anyone who can open the
-    // order can print it (no server call, no new version needed later).
+    // order can print it. fix-batch-88: each print is logged in the
+    // Activity log (order_print) from inside printVoucher().
     const printBtn = $('#adminPrintBtn');
     if (printBtn) printBtn.addEventListener('click', () => printVoucher(o, vipScan, showVipScan));
     // fix-batch-87 (1): save the admin note. Same-value PATCH, so it is
@@ -3249,7 +3250,7 @@ async function loadCustomerScreenshot(orderId) {
    line — NEVER added to the total. The #voucherPrint container is
    display:none on screen and only appears in @media print (styles.css),
    so printing never shows the shop page behind it. */
-function voucherPrintHTML(o, vipScan, showVipScan) {
+function voucherPrintHTML(o, vipScan, showVipScan, printedBy) {
   const c = o.customer || {};
   const pay = o.payment || {};
   const items = o.items || [];
@@ -3283,19 +3284,37 @@ function voucherPrintHTML(o, vipScan, showVipScan) {
   if (o.delivery_fee != null && o.delivery_fee > 0) lines.push('<div class="vp-center">' + esc(t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery')) + '</div>');
   if (o.note) lines.push('<div class="vp-note"><strong>' + esc(t('order_note')) + ':</strong> ' + esc(o.note) + '</div>');
   if (o.admin_note) lines.push('<div class="vp-note"><strong>' + esc(t('admin_note')) + ':</strong> ' + esc(o.admin_note) + '</div>');
+  // fix-batch-88: who handled this voucher — the admin who opened the
+  // order (creator) and the staff member who printed it (cutter). The two
+  // are different people by design; both lines sit together at the bottom
+  // so a wrong voucher can be traced to whoever cut it.
+  if (o.created_by_admin) lines.push(row(t('mo_created_by'), 'Admin' + (o.created_by_phone ? ' — ' + o.created_by_phone : '')));
+  if (printedBy && printedBy.name) lines.push(row(t('printed_by'), printedBy.name + (printedBy.at ? ' — ' + fmtDate(printedBy.at) : '')));
   lines.push('<div class="vp-div"></div>');
   lines.push('<div class="vp-center">ကျေးဇူးတင်ပါတယ်!</div>');
   return lines.join('');
 }
 
 function printVoucher(o, vipScan, showVipScan) {
+  // fix-batch-88: log the print in the Activity log (who cut this voucher)
+  // — fire-and-forget; the print dialog opens even if the call fails.
+  // The printed voucher shows the printer's account name (phone fallback).
+  const printerName = (state.user && (state.user.name || state.user.phone)) || '';
+  const printedAt = new Date().toISOString();
+  try {
+    fetch('/api/manage/orders/' + encodeURIComponent(o.id) + '/print', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + state.token, 'Content-Type': 'application/json' },
+      body: '{}',
+    }).catch(() => { /* print anyway */ });
+  } catch (e) { /* print anyway */ }
   let box = $('#voucherPrint');
   if (!box) {
     box = document.createElement('div');
     box.id = 'voucherPrint';
     document.body.appendChild(box);
   }
-  box.innerHTML = voucherPrintHTML(o, vipScan, showVipScan);
+  box.innerHTML = voucherPrintHTML(o, vipScan, showVipScan, { name: printerName, at: printedAt });
   window.print();
 }
 
