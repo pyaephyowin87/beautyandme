@@ -1613,6 +1613,43 @@ async function adminVipFor(custPhone, calcItems, subtotal) {
   };
 }
 
+// fix-batch-89: sequential voucher numbers (Pyae 2026-12-01 — no more
+// random suffixes). One shared helper for checkout + admin orders:
+// BM-YYYYMMDD-NNNN, where NNNN is the highest suffix already used that
+// day + 1, across ALL orders (cancelled orders included — their numbers
+// are never reused). A fresh day starts at 0001; past 9999 the number
+// simply grows to 5 digits rather than failing or wrapping. Old random
+// numbers stay exactly as they are.
+// Assignment is serialised in-process: two concurrent orders must not
+// read the same max and mint the same number (a duplicate id would
+// silently overwrite the other order via the store upsert).
+let voucherSeqLock = Promise.resolve();
+async function nextVoucherNumber(ymd) {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const previous = voucherSeqLock;
+  voucherSeqLock = previous.then(() => gate);
+  await previous;
+  try {
+    const prefix = `BM-${ymd}-`;
+    for (;;) {
+      const orders = await store.listOrders();
+      let max = 0;
+      for (const o of orders || []) {
+        if (typeof o.id === 'string' && o.id.startsWith(prefix)) {
+          const n = parseInt(o.id.slice(prefix.length), 10);
+          if (Number.isFinite(n) && n > max) max = n;
+        }
+      }
+      const candidate = prefix + String(max + 1).padStart(4, '0');
+      if (!(await store.getOrder(candidate))) return candidate;
+      // Taken since we listed (another instance): recompute from fresh data.
+    }
+  } finally {
+    release();
+  }
+}
+
 app.post('/api/orders', optionalAuth, async (req, res, next) => {
   try {
     const body = req.body || {};
@@ -1729,14 +1766,10 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     // on delivery (or picks up in store).
     const total = subtotal - discount - vipDiscount;
 
-    // Order id: BM-YYYYMMDD-XXXX.
+    // Order id: BM-YYYYMMDD-NNNN (fix-batch-89: sequential per-day).
     const now = new Date();
     const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-    let orderId;
-    for (;;) {
-      orderId = `BM-${ymd}-${String(Math.floor(1000 + Math.random() * 9000))}`;
-      if (!(await store.getOrder(orderId))) break;
-    }
+    const orderId = await nextVoucherNumber(ymd);
 
     // Payment screenshot (transfer only): stored in the database, never
     // echoed back. Disk storage used to lose every screenshot on redeploy
@@ -1921,11 +1954,7 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
     const total = resolved.subtotal - vip.discount;
     const now = new Date();
     const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-    let orderId;
-    for (;;) {
-      orderId = `BM-${ymd}-${String(Math.floor(1000 + Math.random() * 9000))}`;
-      if (!(await store.getOrder(orderId))) break;
-    }
+    const orderId = await nextVoucherNumber(ymd);
     const order = {
       id: orderId,
       items: resolved.orderItems,
