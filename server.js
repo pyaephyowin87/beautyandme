@@ -473,6 +473,36 @@ async function notifyCustomerOfStatus(order, newStatus) {
   }
 }
 
+// fix-batch-85: push-only notify for an admin-created order. The inbox
+// row already exists (notifyOrderInbox creates it for the customer); this
+// only rings the customer's own devices. Never throws — a push failure
+// must never fail the order.
+async function pushCustomerAdminOrder(order) {
+  const custPhone = order.customer && order.customer.phone ? normalizePhone(order.customer.phone) : '';
+  if (!custPhone) return;
+  try {
+    const tokens = await store.listDeviceTokens();
+    const custTokens = tokens
+      .filter((rec) => rec && rec.token && normalizePhone(rec.user_phone) === custPhone)
+      .map((rec) => rec.token);
+    if (!custTokens.length) return;
+    let badge;
+    try { badge = await store.unreadCountForPhone(custPhone); } catch (e) { badge = undefined; }
+    const total = Number(order.total).toLocaleString('en-US');
+    const result = await push.sendToStaff(custTokens, {
+      title: 'Order တင်ပြီးပါပြီ',
+      body: `Order ${order.id} — ${total} Ks`,
+      data: { order_id: String(order.id), type: 'order_update' },
+      badge,
+    });
+    if (result && Array.isArray(result.invalidTokens) && result.invalidTokens.length) {
+      await store.deleteDeviceTokens(result.invalidTokens);
+    }
+  } catch (e) {
+    console.error('[push] admin-order customer notify failed', e && e.message);
+  }
+}
+
 // Optional auth: attach req.user when a valid Bearer token is present.
 async function optionalAuth(req, _res, next) {
   const header = req.headers.authorization || '';
@@ -1522,6 +1552,67 @@ function applyStockChange(byId, items, dir) {
   return touched;
 }
 
+// fix-batch-85: shared item resolution for order creation (admin manual
+// order). Resolves client items against server-side POS prices — never
+// trusts client prices. Same checks as customer checkout: deleted
+// products, missing/unknown options and sold-out items are refused.
+// Returns { orderItems, loadedProducts, subtotal } or
+// { error, product_id } on the first bad line.
+async function resolveOrderItems(items) {
+  const products = await store.listProducts();
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const orderItems = [];
+  const loadedProducts = [];
+  let subtotal = 0;
+  for (const it of items || []) {
+    const product = byId.get(it.product_id);
+    // fix-batch-82: a deleted product can no longer be ordered.
+    if (!product || product.deleted) return { error: 'product_not_found', product_id: it.product_id };
+    const qty = Math.max(1, Math.min(99, parseInt(it.qty, 10) || 1));
+    let unitPrice;
+    let optionLabel = null;
+    if (Array.isArray(product.options) && product.options.length) {
+      if (!it.option_label) return { error: 'option_required', product_id: it.product_id };
+      const opt = product.options.find((o) => normName(o.label) === normName(it.option_label));
+      if (!opt) return { error: 'option_not_found', product_id: it.product_id };
+      if (!opt.in_stock) return { error: 'out_of_stock', product_id: it.product_id };
+      unitPrice = opt.price;
+      optionLabel = opt.label;
+    } else {
+      if (!product.in_stock) return { error: 'out_of_stock', product_id: it.product_id };
+      unitPrice = product.sale_price != null && product.sale_price < product.price
+        ? product.sale_price : product.price;
+    }
+    const lineTotal = unitPrice * qty;
+    subtotal += lineTotal;
+    loadedProducts.push(product);
+    orderItems.push({
+      product_id: product.id,
+      product_name: product.name,
+      option_label: optionLabel,
+      qty,
+      unit_price: unitPrice,
+      line_total: lineTotal,
+    });
+  }
+  return { orderItems, loadedProducts, subtotal };
+}
+
+// fix-batch-85: VIP discount for a given customer phone (admin orders).
+// Same tiers as customer checkout (vipDiscountFor); admin orders never
+// carry a coupon, so the VIP discount always applies when eligible.
+async function adminVipFor(custPhone, calcItems, subtotal) {
+  const vipUser = await store.getUserByPhone(custPhone);
+  const vipSettings = await getVipSettings();
+  const v = vipDiscountFor(vipUser, calcItems, vipSettings, undefined, await vipBirthdayBonusUsed(vipUser));
+  return {
+    discount: Math.min(v.discount, subtotal),
+    pct: v.pct,
+    birthday_bonus: !!v.birthday_bonus,
+    birthday_month: v.birthday_bonus ? vipBirthdayMonthKey() : null,
+  };
+}
+
 app.post('/api/orders', optionalAuth, async (req, res, next) => {
   try {
     const body = req.body || {};
@@ -1725,6 +1816,174 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     const { screenshot_path: _sp, ...rest } = order;
     void _sp;
     return res.status(201).json({ order: rest });
+  } catch (err) { return next(err); }
+});
+
+// ---------- Manage: admin manual order (fix-batch-85) ----------
+// Owner/manager creates an order/voucher under a customer's name — a
+// Messenger/phone order, or a walk-in customer at the shop. Same pricing,
+// VIP, stock and delivery rules as customer checkout. Differences:
+// no screenshot for transfers (the admin already verified the payment),
+// an extra 'in_store' payment method, and the order is tagged
+// created_by_admin. Coupons are NOT in v1 (VIP discount only).
+app.post('/api/manage/orders/preview', authMiddleware, managerMiddleware, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const custPhone = normalizePhone(body.customer_phone);
+    if (!isValidMyanmarPhone(custPhone)) return res.status(400).json({ error: 'invalid_phone' });
+    if (!Array.isArray(body.items) || body.items.length === 0) return res.status(400).json({ error: 'items_required' });
+    const resolved = await resolveOrderItems(body.items);
+    if (resolved.error) return res.status(400).json({ error: resolved.error, product_id: resolved.product_id });
+    const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i] }));
+    const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
+    let deliveryMethod = body.delivery_method;
+    if (deliveryMethod === 'outside_yangon') deliveryMethod = 'outside';
+    const deliveryFee = deliveryMethod && Object.prototype.hasOwnProperty.call(DELIVERY_FEES, deliveryMethod)
+      ? DELIVERY_FEES[deliveryMethod] : null;
+    return res.json({
+      subtotal: resolved.subtotal,
+      vip_discount: vip.discount,
+      vip_pct: vip.pct,
+      vip_birthday_bonus: vip.birthday_bonus,
+      total: resolved.subtotal - vip.discount,
+      delivery_fee: deliveryFee,
+    });
+  } catch (err) { return next(err); }
+});
+
+app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    if (!Array.isArray(body.items) || body.items.length === 0) {
+      return res.status(400).json({ error: 'items_required' });
+    }
+    const custPhone = normalizePhone(body.customer_phone);
+    if (!isValidMyanmarPhone(custPhone)) return res.status(400).json({ error: 'invalid_phone' });
+    let deliveryMethod = body.delivery_method;
+    if (deliveryMethod === 'outside_yangon') deliveryMethod = 'outside';
+    if (!Object.prototype.hasOwnProperty.call(DELIVERY_FEES, deliveryMethod)) {
+      return res.status(400).json({ error: 'invalid_delivery_method' });
+    }
+    const paymentMethod = body.payment && body.payment.method;
+    if (paymentMethod !== 'cod' && paymentMethod !== 'transfer' && paymentMethod !== 'in_store') {
+      return res.status(400).json({ error: 'invalid_payment_method' });
+    }
+    // Transfer: NO screenshot for admin orders — the admin already
+    // verified the payment (Messenger photo or paid at the shop).
+    // Record whether the money is in (paid) or still owed (pending).
+    let transferStatus = null;
+    if (paymentMethod === 'transfer') {
+      transferStatus = body.payment.transfer_status === 'paid' ? 'paid' : 'pending';
+    }
+    const cleanNote = body.note == null ? '' : String(body.note).trim();
+    if (cleanNote.length > 200) return res.status(400).json({ error: 'invalid_note' });
+    // Resolve the customer: an existing account, or create one on the
+    // spot (phone + name only). The temp password is generated here,
+    // hashed exactly like a normal registration, and returned ONCE in
+    // the response — it is never logged and never stored in plaintext.
+    // The admin tells the customer the code; the customer logs in with
+    // phone + code and changes it in Account → Change Password.
+    let customerUser = await store.getUserByPhone(custPhone);
+    let newCustomer = false;
+    let tempPassword = null;
+    if (!customerUser) {
+      const cleanName = body.customer_name ? String(body.customer_name).trim() : '';
+      if (!cleanName) return res.status(400).json({ error: 'customer_name_required' });
+      tempPassword = String(Math.floor(100000 + Math.random() * 900000));
+      customerUser = {
+        id: crypto.randomBytes(8).toString('hex'),
+        name: cleanName,
+        phone: custPhone,
+        email: null,
+        password_hash: hashPassword(tempPassword),
+        is_manager: custPhone === MANAGER_PHONE,
+        token: newToken(),
+        token_expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+        created_at: new Date().toISOString(),
+      };
+      await store.saveUser(customerUser);
+      newCustomer = true;
+    }
+    const customerName = String(customerUser.name).trim();
+    const address = body.address == null ? '' : String(body.address).trim();
+    if (deliveryMethod !== 'pickup' && !address) return res.status(400).json({ error: 'address_required' });
+    // Resolve items against server-side POS prices.
+    const resolved = await resolveOrderItems(body.items);
+    if (resolved.error) return res.status(400).json({ error: resolved.error, product_id: resolved.product_id });
+    const byId = new Map(resolved.loadedProducts.map((p) => [p.id, p]));
+    const short = stockSufficient(byId, resolved.orderItems);
+    if (short) return res.status(400).json({ error: 'insufficient_stock', product_id: short });
+    const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i] }));
+    const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
+    const deliveryFee = DELIVERY_FEES[deliveryMethod];
+    // Delivery fee is NEVER added to the total — customer pays the
+    // courier on delivery (or picks up in store).
+    const total = resolved.subtotal - vip.discount;
+    const now = new Date();
+    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+    let orderId;
+    for (;;) {
+      orderId = `BM-${ymd}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+      if (!(await store.getOrder(orderId))) break;
+    }
+    const order = {
+      id: orderId,
+      items: resolved.orderItems,
+      subtotal: resolved.subtotal,
+      discount: 0,
+      vip_discount: vip.discount,
+      vip_pct: vip.pct,
+      vip_birthday_bonus: vip.birthday_bonus,
+      vip_birthday_month: vip.birthday_month,
+      total,
+      delivery_fee: deliveryFee,
+      delivery_note: deliveryNote(deliveryMethod, deliveryFee),
+      status: 'pending',
+      created_at: now.toISOString(),
+      customer: { name: customerName, phone: custPhone, address },
+      delivery: { method: deliveryMethod, fee: deliveryFee, note: deliveryNote(deliveryMethod, deliveryFee) },
+      payment: { method: paymentMethod, account: null, transfer_status: transferStatus },
+      coupon_code: null,
+      note: cleanNote,
+      pos_voucher: null,
+      screenshot_path: null,
+      user_id: customerUser.id,
+      user_phone: custPhone,
+      stock_adjusted: false,
+      stock_returned: false,
+      created_by_admin: true,
+      created_by_phone: req.user.phone,
+    };
+    const stockTouched = applyStockChange(byId, resolved.orderItems, -1);
+    order.stock_adjusted = stockTouched > 0;
+    for (const p of [...new Set(resolved.loadedProducts)]) await store.saveProduct(p);
+    await store.saveOrder(order);
+    // Remember the delivery address on the customer's account (same as
+    // customer checkout, fix-batch-79 item 2) so the next order prefills
+    // it. Only when it actually changed. Never fails the order.
+    try {
+      if (address && address.length <= 500 && address !== (customerUser.address || '')) {
+        customerUser.address = address;
+        await store.saveUser(customerUser);
+      }
+    } catch (e) { console.error('[admin-order] address remember failed', e && e.message); }
+    await logActivity(req, 'admin_order_create', 'order', orderId, `admin order for ${customerName} (${custPhone}) — ${total} Ks${newCustomer ? ' (new account)' : ''}`);
+    // Inbox rows first (fix-batch-30), then the staff push (fix-batch-29),
+    // then the customer's own push — so every badge count includes the
+    // new row. Fire-and-forget — a push failure must never fail or delay
+    // the order response.
+    notifyOrderInbox(order)
+      .then(() => notifyStaffOfOrder(order))
+      .then(() => pushCustomerAdminOrder(order))
+      .catch((e) => console.error('[notif] admin order notify failed', e && e.message));
+    const { screenshot_path: _sp, ...rest } = order;
+    void _sp;
+    return res.status(201).json({
+      order: rest,
+      new_customer: newCustomer,
+      temp_password: tempPassword,
+      customer: { name: customerName, phone: custPhone },
+    });
   } catch (err) { return next(err); }
 });
 
@@ -2373,6 +2632,9 @@ app.get('/api/manage/users', authMiddleware, managerMiddleware, async (req, res,
       vip_until: u.vip_until || null,
       vip_code: u.vip_code || null,
       vip_birthday: u.vip_birthday || null,
+      // fix-batch-85: the admin manual-order screen prefills the saved
+      // delivery address from here (manager-gated endpoint only).
+      address: u.address || null,
       created_at: u.created_at || null,
     }));
     // VIP filter (fix-batch-58): 'vip' = active VIPs only, 'expiring' =

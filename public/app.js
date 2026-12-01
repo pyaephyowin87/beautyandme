@@ -190,6 +190,42 @@ const I18N = {
     mail_reason_timeout: 'Mail ဆာဗာ တုံ့ပြန်တာ ကြာနေပါတယ် (20 စက္ကန့်ကျော်) — connection တန်းလန်းဖြစ်နေတယ်',
     mail_reason_send_failed: 'Mail ပို့မရပါ — Gmail က လက်မခံပါ',
     mail_reason_not_configured: 'Email မချိတ်ရသေးပါ',
+    in_store: 'ဆိုင်မှာ ငွေချေ',
+    new_order: 'Order အသစ်',
+    admin_created: 'Admin ဖွင့်ပေးတာ',
+    mo_step_customer: '၁ · Customer',
+    mo_step_products: '၂ · ပစ္စည်း',
+    mo_step_delivery: '၃ · ပို့ဆောင် + ငွေချေ',
+    mo_step_review: '၄ · စစ်ဆေး',
+    mo_search_customer: 'ဖုန်းနံပါတ် (သို့) နာမည်နဲ့ ရှာပါ',
+    mo_search_hint: 'account ရှိတဲ့ customer ကို ဖုန်း/နာမည်နဲ့ ရှာပါ — မတွေ့ရင် အောက်မှာ Customer အသစ် ဖွင့်ပေးနိုင်ပါတယ်',
+    mo_no_customer: 'ဒီဖုန်း/နာမည်နဲ့ account မတွေ့ပါ',
+    mo_new_customer: 'Customer အသစ် ဖွင့်မယ်',
+    mo_new_customer_hint: 'ဖုန်း + နာမည်နဲ့ account အသစ် ဖွင့်ပေးမယ်။ Temp password ကို တစ်ခါပဲ ပြမယ် — customer ကို ပြောပေးပါ။',
+    mo_use_customer: 'ဒီအကောင့်နဲ့ ဆက်မယ်',
+    mo_vip_member: '💎 VIP Member',
+    mo_search_products: 'ပစ္စည်း ရှာပါ (နာမည် / barcode)',
+    mo_added_items: 'ရွေးထားတဲ့ ပစ္စည်းများ',
+    mo_no_items: 'ပစ္စည်း မရွေးရသေးပါ',
+    mo_no_products: 'ပစ္စည်း မတွေ့ပါ',
+    mo_paused_tag: 'ရပ်ထားတယ်',
+    mo_create_voucher: 'Voucher ဖွင့်မယ်',
+    mo_created: 'Voucher ဖွင့်ပြီးပါပြီ',
+    mo_temp_password: 'Temp Password (တစ်ခါပဲ ပြမယ်)',
+    mo_temp_hint: 'Customer ကို ဒီ password နဲ့ login ဝင်ပြီး Account → Change Password မှာ ပြောင်းခိုင်းပါ',
+    mo_in_my_orders: 'ဒီ order က customer ရဲ့ My Orders ထဲမှာ ပေါ်ပါပြီ',
+    mo_another: 'နောက် Order ဖွင့်မယ်',
+    mo_back_orders: 'Orders ကို ပြန်သွားမယ်',
+    mo_back: '← နောက်သို့',
+    mo_next: 'ရှေ့သို့ →',
+    mo_address_required: 'လိပ်စာ ဖြည့်ပါ (သို့) ဆိုင်လာယူ ရွေးပါ',
+    mo_name_required: 'နာမည် ဖြည့်ပါ',
+    mo_phone_invalid: 'ဖုန်းနံပါတ် မမှန်ပါ (09xxxxxxxxx)',
+    mo_created_by: 'ဖွင့်ပေးသူ',
+    mo_add: 'ထည့်မယ်',
+    mo_transfer_paid: 'ငွေလွှဲပြီးပြီ',
+    mo_transfer_pending: 'ငွေလွှဲဖို့ ကျန်သေးတယ်',
+    mo_transfer_hint: 'Transfer အတွက် screenshot မလိုပါ — admin ကိုယ်တိုင် စစ်ပြီးသား',
     push_banner_close: 'ပိတ်မယ်',
   },
   en: {
@@ -373,6 +409,42 @@ const I18N = {
     mail_reason_timeout: 'Mail server is taking too long (over 20s) — the connection is hanging',
     mail_reason_send_failed: 'Mail not accepted by Gmail',
     mail_reason_not_configured: 'Email is not connected',
+    in_store: 'Pay in store',
+    new_order: 'New order',
+    admin_created: 'Created by admin',
+    mo_step_customer: '1 · Customer',
+    mo_step_products: '2 · Products',
+    mo_step_delivery: '3 · Delivery & payment',
+    mo_step_review: '4 · Review',
+    mo_search_customer: 'Search by phone or name',
+    mo_search_hint: 'Find a customer with an account by phone/name — if none is found, create a new customer below',
+    mo_no_customer: 'No account found for this phone/name',
+    mo_new_customer: 'Create new customer',
+    mo_new_customer_hint: 'Creates an account with phone + name. The temp password is shown only once — tell it to the customer.',
+    mo_use_customer: 'Continue with this account',
+    mo_vip_member: '💎 VIP Member',
+    mo_search_products: 'Search products (name / barcode)',
+    mo_added_items: 'Selected items',
+    mo_no_items: 'No items selected yet',
+    mo_no_products: 'No products found',
+    mo_paused_tag: 'Paused',
+    mo_create_voucher: 'Create voucher',
+    mo_created: 'Voucher created',
+    mo_temp_password: 'Temp Password (shown once)',
+    mo_temp_hint: 'Ask the customer to log in with this password and change it in Account → Change Password',
+    mo_in_my_orders: 'This order now appears in the customer’s My Orders',
+    mo_another: 'Create another order',
+    mo_back_orders: 'Back to Orders',
+    mo_back: '← Back',
+    mo_next: 'Next →',
+    mo_address_required: 'Please enter an address or choose pickup',
+    mo_name_required: 'Please enter a name',
+    mo_phone_invalid: 'Invalid phone number (09xxxxxxxxx)',
+    mo_created_by: 'Created by',
+    mo_add: 'Add',
+    mo_transfer_paid: 'Already transferred',
+    mo_transfer_pending: 'Transfer pending',
+    mo_transfer_hint: 'No screenshot needed for admin orders — the admin already verified the payment',
     push_banner_close: 'Dismiss',
   },
 };
@@ -2251,6 +2323,7 @@ async function openOrderDetail(id) {
     } catch (e) { vipScan = null; }
     $('#orderBody').innerHTML =
       '<div class="line"><span>' + esc(t('order_id')) + '</span><strong>' + esc(o.id) + '</strong></div>' +
+      (o.created_by_admin ? '<div style="margin:6px 0"><span class="status-pill">' + esc(t('admin_created')) + '</span></div>' : '') +
       '<div class="line"><span>' + esc(t('status')) + '</span><span class="status-pill">' + esc(statusLabel(o.status)) + '</span></div>' +
       (vipScan ? '<div class="line"><span>' + esc(t('vip_scan_code')) + '</span><span><strong>' + esc(vipScan) + '</strong> <button type="button" class="copy-btn" data-copy="' + esc(vipScan) + '">' + esc(t('copy')) + '</button></span></div>' : '') +
       '<div class="line"><span>' + esc(t('date')) + '</span><span>' + esc(fmtDate(o.created_at)) + '</span></div>' +
@@ -2324,6 +2397,9 @@ async function renderManageOrders(body) {
   // One-time test-orders cleanup (fix-batch-70): owner only — managers
   // and sale staff never see the card (the server also refuses them).
   const isOwner = state.user && (state.user.is_owner || state.user.phone === '095117366');
+  // fix-batch-85: manual order — owner/manager only (sale staff see the
+  // Orders tab but never this button; the server enforces it too).
+  const isManager = !!(state.user && state.user.is_manager);
   body.innerHTML =
     '<div class="mg-card"><div class="row-flex">' +
     '<input id="mgOrderSearch" type="search" placeholder="' + esc(t('search_orders')) + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:160px">' +
@@ -2332,7 +2408,9 @@ async function renderManageOrders(body) {
     ORDER_STATUSES.map((s) => '<option value="' + s + '">' + esc(statusLabel(s)) + '</option>').join('') +
     '</select>' +
     '<button class="btn btn-primary" type="button" id="mgOrderSearchBtn">' + esc(t('search_btn')) + '</button>' +
-    '</div><div id="mgOrderWrap" style="margin-top:12px"></div>' +
+    '</div>' +
+    (isManager ? '<div style="margin-top:10px"><button class="btn btn-primary" type="button" id="mgNewOrderBtn">+ ' + esc(t('new_order')) + '</button></div>' : '') +
+    '<div id="mgOrderWrap" style="margin-top:12px"></div>' +
     '<div class="center" style="margin-top:12px"><button class="btn btn-outline" type="button" id="mgOrderMoreBtn">' + esc(t('more')) + '</button></div></div>' +
     (isOwner ?
       '<div class="mg-card" id="mgCleanupCard" style="margin-top:12px;border:1.5px solid #C0392B">' +
@@ -2353,6 +2431,8 @@ async function renderManageOrders(body) {
   $('#mgOrderStatus').addEventListener('change', doSearch);
   $('#mgOrderMoreBtn').addEventListener('click', () => loadMgOrders(false));
   loadMgOrders(true);
+  const newOrderBtn = $('#mgNewOrderBtn');
+  if (newOrderBtn) newOrderBtn.addEventListener('click', () => { mgManualReset(); renderManualOrder(body); });
   if (isOwner) loadCleanupPreview();
 }
 // One-time test-orders cleanup (fix-batch-70): the preview (count + total)
@@ -2404,7 +2484,7 @@ async function loadMgOrders(reset) {
       '<button type="button" class="order-card" data-mgorder="' + esc(String(o.id)) + '">' +
       '<span class="oc-top"><span>' + esc(o.id) + '</span><span class="status-pill">' + esc(statusLabel(o.status)) + '</span></span>' +
       '<div class="oc-meta">' + esc(fmtDate(o.created_at)) + ' • ' + esc((o.customer && o.customer.name) || '') + ' • ' + esc((o.customer && o.customer.phone) || '') + '</div>' +
-      '<div class="oc-meta">' + esc(t('total')) + ': ' + fmt(o.total) + (o.payment && o.payment.method ? ' • ' + esc(t(o.payment.method)) : '') + (o.has_screenshot ? ' • ' + esc(t('screenshot')) : '') + ' • ' + (o.pos_voucher ? 'POS ' + esc(o.pos_voucher) : esc(t('pos_voucher_missing'))) + '</div>' +
+      '<div class="oc-meta">' + esc(t('total')) + ': ' + fmt(o.total) + (o.payment && o.payment.method ? ' • ' + esc(t(o.payment.method)) : '') + (o.has_screenshot ? ' • ' + esc(t('screenshot')) : '') + ' • ' + (o.pos_voucher ? 'POS ' + esc(o.pos_voucher) : esc(t('pos_voucher_missing'))) + (o.created_by_admin ? ' • ' + esc(t('admin_created')) : '') + '</div>' +
       // fix-batch-79 item 3: flag orders with a customer note in the list,
       // so the voucher cutter spots them before opening the detail.
       (o.note ? '<div class="oc-meta">📝 ' + esc(t('order_note_has')) + '</div>' : '') +
@@ -2414,6 +2494,367 @@ async function loadMgOrders(reset) {
     wrap.innerHTML = '<div class="error-box">' + esc(t('error_load')) + '</div>';
   }
 }
+/* ---------------- manage: manual order (fix-batch-85) ---------------- */
+// Admin (owner/manager only) creates an order/voucher under a customer's
+// name — a Messenger/phone order, or a walk-in at the shop. 4 steps:
+// customer → products → delivery + payment → review → voucher.
+// New-customer path: phone + name creates the account on the spot; the
+// server returns a one-time temp password, shown ONCE on the success
+// screen (never stored, never logged). Totals always come from the server
+// preview endpoint — the client never computes the VIP discount itself.
+let mgManual = null;
+function mgManualReset() {
+  mgManual = {
+    step: 1,
+    customer: null,      // {name, phone, is_vip, vipActive, vip_code, address}
+    isNew: false,
+    items: [],           // {product_id, product_name, option_label, qty, unit_price}
+    delivery: 'yangon_inner',
+    address: '',
+    payment: 'cod',
+    transferStatus: 'pending',
+    note: '',
+    preview: null,       // {subtotal, vip_discount, vip_pct, total, delivery_fee}
+    created: null,       // {order, new_customer, temp_password}
+  };
+}
+function mgManualSteps() {
+  const steps = [t('mo_step_customer'), t('mo_step_products'), t('mo_step_delivery'), t('mo_step_review')];
+  return '<div class="mo-steps">' + steps.map((s, i) =>
+    '<div class="mo-step' + (mgManual.step === i + 1 ? ' on' : (mgManual.step > i + 1 ? ' done' : '')) + '">' + esc(s) + '</div>').join('') + '</div>';
+}
+function mgManualSubtotal() {
+  return mgManual.items.reduce((a, i) => a + i.unit_price * i.qty, 0);
+}
+// Server-side totals (VIP discount included) — compute-only, so it is
+// safe to retry after a wake-up timeout (fix-batch-83 pattern).
+async function mgManualRefreshPreview() {
+  const m = mgManual;
+  if (!m.customer || !m.items.length) { m.preview = null; return; }
+  try {
+    m.preview = await api('/manage/orders/preview', { method: 'POST', body: JSON.stringify({
+      customer_phone: m.customer.phone,
+      items: m.items.map((i) => ({ product_id: i.product_id, option_label: i.option_label, qty: i.qty })),
+      delivery_method: m.delivery,
+    }), idempotent: true });
+  } catch (e) { m.preview = null; }
+}
+function mgManualPickRender() {
+  const box = $('#moPicked');
+  if (!box) return;
+  const m = mgManual;
+  if (!m.items.length) {
+    box.innerHTML = '<div class="empty">' + esc(t('mo_no_items')) + '</div>';
+  } else {
+    box.innerHTML = m.items.map((it, idx) =>
+      '<div class="mo-prod"><div class="mo-prod-info"><div class="mo-prod-name">' + esc(it.product_name) + (it.option_label ? ' (' + esc(it.option_label) + ')' : '') + '</div>' +
+      '<div class="mo-prod-meta">' + fmt(it.unit_price) + ' × ' + it.qty + ' = ' + fmt(it.unit_price * it.qty) + '</div></div>' +
+      '<div class="mo-qty"><button type="button" data-mo-act="dec" data-mo-idx="' + idx + '">−</button><span>' + it.qty + '</span><button type="button" data-mo-act="inc" data-mo-idx="' + idx + '">+</button>' +
+      '<button type="button" class="btn btn-outline" data-mo-act="del" data-mo-idx="' + idx + '" style="padding:4px 8px">×</button></div></div>').join('');
+    $$('#moPicked [data-mo-act]').forEach((b) => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.moIdx);
+      const act = b.dataset.moAct;
+      if (act === 'inc') mgManual.items[idx].qty = Math.min(99, mgManual.items[idx].qty + 1);
+      else if (act === 'dec') { mgManual.items[idx].qty -= 1; if (mgManual.items[idx].qty <= 0) mgManual.items.splice(idx, 1); }
+      else mgManual.items.splice(idx, 1);
+      mgManual.preview = null;
+      mgManualPickRender();
+    }));
+  }
+  const total = $('#moPickedTotal');
+  if (total) total.textContent = fmt(mgManualSubtotal());
+  const next = $('#moNextBtn');
+  if (next) next.disabled = !mgManual.items.length;
+}
+async function renderManualOrder(body) {
+  if (!mgManual) mgManualReset();
+  const m = mgManual;
+  let inner = '<button class="btn btn-outline" type="button" id="moBackBtn">← ' + esc(t('mo_back_orders')) + '</button>' + mgManualSteps();
+  if (m.created) {
+    const o = m.created.order;
+    inner += '<div class="mg-card" style="text-align:center">' +
+      '<div style="font-size:26px">✅</div>' +
+      '<div style="font-weight:700;font-size:18px">' + esc(t('mo_created')) + '</div>' +
+      '<div class="mo-big" style="margin:10px 0 4px">' + esc(o.id) + '</div>' +
+      '<div class="muted">' + esc(t('total')) + ': ' + fmt(o.total) + '</div>' +
+      '<div style="margin-top:6px"><button type="button" class="copy-btn" data-mo-copy="' + esc(o.id) + '">' + esc(t('copy')) + '</button></div>' +
+      (m.created.new_customer && m.created.temp_password ?
+        '<div class="mo-temp"><div style="font-weight:700">' + esc(t('mo_temp_password')) + '</div>' +
+        '<div class="mo-big">' + esc(m.created.temp_password) + '</div>' +
+        '<div><button type="button" class="copy-btn" data-mo-copy="' + esc(m.created.temp_password) + '">' + esc(t('copy')) + '</button></div>' +
+        '<div class="muted" style="margin-top:6px">' + esc(t('mo_temp_hint')) + '</div></div>' : '') +
+      '<div class="muted" style="margin-top:10px">' + esc(m.customer.name) + ' • ' + esc(m.customer.phone) + '</div>' +
+      '<div class="muted">' + esc(t('mo_in_my_orders')) + '</div>' +
+      '<div class="row-flex" style="margin-top:14px"><button class="btn btn-outline" type="button" id="moAgainBtn" style="flex:1">' + esc(t('mo_another')) + '</button>' +
+      '<button class="btn btn-primary" type="button" id="moDoneBtn" style="flex:1">' + esc(t('mo_back_orders')) + '</button></div></div>';
+    body.innerHTML = inner;
+    $('#moBackBtn').addEventListener('click', () => loadManage('orders'));
+    $$('[data-mo-copy]', body).forEach((b) => b.addEventListener('click', () => {
+      const val = b.dataset.moCopy;
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(val).then(() => toast(t('copied'))).catch(() => toast(val));
+      else toast(val);
+    }));
+    $('#moAgainBtn').addEventListener('click', () => { mgManualReset(); renderManualOrder(body); });
+    $('#moDoneBtn').addEventListener('click', () => loadManage('orders'));
+    return;
+  }
+  if (m.step === 1) {
+    inner += '<div class="mg-card"><h3 style="margin:0 0 4px">' + esc(t('mo_step_customer')) + '</h3>' +
+      '<div class="muted" style="margin-bottom:10px">' + esc(t('mo_search_hint')) + '</div>' +
+      '<div class="row-flex"><input id="moCustSearch" type="search" placeholder="' + esc(t('mo_search_customer')) + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:160px">' +
+      '<button class="btn btn-primary" type="button" id="moCustSearchBtn">' + esc(t('search_btn')) + '</button></div>' +
+      '<div id="moCustResults" style="margin-top:12px"></div>' +
+      '<div id="moNewCust" style="margin-top:12px"></div>' +
+      '<div style="margin-top:10px"><button class="btn btn-outline" type="button" id="moShowNewBtn">+ ' + esc(t('mo_new_customer')) + '</button></div></div>' +
+      '<div style="margin-top:12px"><button class="btn btn-primary btn-block" type="button" id="moNextBtn" disabled>' + esc(t('mo_next')) + '</button></div>';
+    body.innerHTML = inner;
+    $('#moBackBtn').addEventListener('click', () => loadManage('orders'));
+    const doSearch = () => {
+      const q = $('#moCustSearch').value.trim();
+      if (!q) return;
+      mgManualSearchCustomer(q);
+    };
+    $('#moCustSearchBtn').addEventListener('click', doSearch);
+    $('#moCustSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
+    $('#moShowNewBtn').addEventListener('click', () => mgManualShowNewCustomer($('#moCustSearch').value.trim()));
+    $('#moNextBtn').addEventListener('click', () => { mgManual.step = 2; renderManualOrder(body); });
+    return;
+  }
+  if (m.step === 2) {
+    inner += '<div class="mg-card"><h3 style="margin:0 0 4px">' + esc(t('mo_step_products')) + '</h3>' +
+      '<div class="muted" style="margin-bottom:10px">' + esc(m.customer.name) + ' • ' + esc(m.customer.phone) + (m.customer.vipActive ? ' • ' + esc(t('mo_vip_member')) : '') + '</div>' +
+      '<div class="row-flex"><input id="moProdSearch" type="search" placeholder="' + esc(t('mo_search_products')) + '" style="flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;min-width:160px">' +
+      '<button class="btn btn-primary" type="button" id="moProdSearchBtn">' + esc(t('search_btn')) + '</button></div>' +
+      '<div id="moProdResults" style="margin-top:12px"></div></div>' +
+      '<div class="mg-card" style="margin-top:12px"><div style="font-weight:700;margin-bottom:8px">' + esc(t('mo_added_items')) + '</div>' +
+      '<div id="moPicked"></div>' +
+      '<div class="line"><span>' + esc(t('subtotal')) + '</span><span id="moPickedTotal">' + fmt(mgManualSubtotal()) + '</span></div></div>' +
+      '<div class="row-flex" style="margin-top:12px"><button class="btn btn-outline" type="button" id="moPrevBtn">' + esc(t('mo_back')) + '</button>' +
+      '<button class="btn btn-primary" type="button" id="moNextBtn" style="flex:1"' + (m.items.length ? '' : ' disabled') + '>' + esc(t('mo_next')) + '</button></div>';
+    body.innerHTML = inner;
+    $('#moBackBtn').addEventListener('click', () => loadManage('orders'));
+    mgManualPickRender();
+    let prodTimer = null;
+    const doProdSearch = () => {
+      const q = $('#moProdSearch').value.trim();
+      if (!q) return;
+      mgManualSearchProducts(q);
+    };
+    $('#moProdSearchBtn').addEventListener('click', doProdSearch);
+    $('#moProdSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') doProdSearch(); });
+    $('#moProdSearch').addEventListener('input', () => {
+      clearTimeout(prodTimer);
+      prodTimer = setTimeout(doProdSearch, 400);
+    });
+    $('#moPrevBtn').addEventListener('click', () => { mgManual.step = 1; renderManualOrder(body); });
+    $('#moNextBtn').addEventListener('click', () => { mgManual.step = 3; renderManualOrder(body); });
+    return;
+  }
+  if (m.step === 3) {
+    inner += '<div class="mg-card"><h3 style="margin:0 0 8px">' + esc(t('delivery')) + '</h3>' +
+      Object.keys(DELIVERY).map((k) =>
+        '<label class="radio-line"><input type="radio" name="moDelivery" value="' + k + '"' + (k === m.delivery ? ' checked' : '') + '>' +
+        '<span><span class="rl-title">' + esc(t('delivery_' + (k === 'yangon_inner' ? 'inner' : k === 'yangon_outer' ? 'outer' : k === 'outside_yangon' ? 'outside' : 'pickup'))) + '</span><br>' +
+        '<span class="rl-note">' + esc(t(DELIVERY[k].noteKey)) + '</span></span></label>').join('') +
+      '<div class="field"><label>' + esc(t('address')) + ' <span class="req">*</span></label><textarea id="moAddress" rows="2">' + esc(m.address) + '</textarea></div>' +
+      '<div class="field"><label>' + esc(t('order_note')) + '</label><textarea id="moNote" rows="2" maxlength="200" placeholder="' + esc(t('order_note_placeholder')) + '">' + esc(m.note) + '</textarea></div></div>' +
+      '<div class="mg-card" style="margin-top:12px"><h3 style="margin:0 0 8px">' + esc(t('payment')) + '</h3>' +
+      '<label class="radio-line"><input type="radio" name="moPayment" value="cod"' + (m.payment === 'cod' ? ' checked' : '') + '><span><span class="rl-title">' + esc(t('cod')) + '</span></span></label>' +
+      '<label class="radio-line"><input type="radio" name="moPayment" value="transfer"' + (m.payment === 'transfer' ? ' checked' : '') + '><span><span class="rl-title">' + esc(t('transfer')) + '</span></span></label>' +
+      '<label class="radio-line"><input type="radio" name="moPayment" value="in_store"' + (m.payment === 'in_store' ? ' checked' : '') + '><span><span class="rl-title">' + esc(t('in_store')) + '</span></span></label>' +
+      '<div id="moTransferBox"' + (m.payment === 'transfer' ? '' : ' hidden') + '>' +
+      '<div class="muted" style="margin:8px 0">' + esc(t('mo_transfer_hint')) + '</div>' +
+      '<label class="radio-line"><input type="radio" name="moTransferStatus" value="paid"' + (m.transferStatus === 'paid' ? ' checked' : '') + '><span><span class="rl-title">' + esc(t('mo_transfer_paid')) + '</span></span></label>' +
+      '<label class="radio-line"><input type="radio" name="moTransferStatus" value="pending"' + (m.transferStatus === 'pending' ? ' checked' : '') + '><span><span class="rl-title">' + esc(t('mo_transfer_pending')) + '</span></span></label></div></div>' +
+      '<div id="moStep3Err" class="error-text" hidden></div>' +
+      '<div class="row-flex" style="margin-top:12px"><button class="btn btn-outline" type="button" id="moPrevBtn">' + esc(t('mo_back')) + '</button>' +
+      '<button class="btn btn-primary" type="button" id="moNextBtn" style="flex:1">' + esc(t('mo_next')) + '</button></div>';
+    body.innerHTML = inner;
+    $('#moBackBtn').addEventListener('click', () => loadManage('orders'));
+    $$('input[name="moPayment"]', body).forEach((r) => r.addEventListener('change', () => {
+      mgManual.payment = r.value;
+      const box = $('#moTransferBox');
+      if (box) box.hidden = r.value !== 'transfer';
+    }));
+    $$('input[name="moTransferStatus"]', body).forEach((r) => r.addEventListener('change', () => { mgManual.transferStatus = r.value; }));
+    $$('input[name="moDelivery"]', body).forEach((r) => r.addEventListener('change', () => { mgManual.delivery = r.value; }));
+    $('#moPrevBtn').addEventListener('click', () => {
+      mgManual.address = $('#moAddress').value.trim();
+      mgManual.note = $('#moNote').value.trim();
+      mgManual.step = 2; renderManualOrder(body);
+    });
+    $('#moNextBtn').addEventListener('click', async () => {
+      const btn = $('#moNextBtn');
+      const err = $('#moStep3Err');
+      const addr = $('#moAddress').value.trim();
+      const delivery = ($('input[name="moDelivery"]:checked') || {}).value || mgManual.delivery;
+      mgManual.delivery = delivery;
+      mgManual.address = addr;
+      mgManual.note = $('#moNote').value.trim();
+      if (delivery !== 'pickup' && !addr) {
+        err.hidden = false; err.textContent = t('mo_address_required'); return;
+      }
+      btn.disabled = true; btn.textContent = t('loading');
+      await mgManualRefreshPreview();
+      mgManual.step = 4; renderManualOrder(body);
+    });
+    return;
+  }
+  // Step 4 — review. Totals come from the server preview (never computed
+  // client-side for the VIP discount); the create call re-computes them.
+  const p = m.preview;
+  const subtotal = p ? p.subtotal : mgManualSubtotal();
+  const vipDiscount = p ? p.vip_discount : 0;
+  const total = p ? p.total : subtotal;
+  inner += '<div class="mg-card"><h3 style="margin:0 0 8px">' + esc(t('mo_step_review')) + '</h3>' +
+    '<div class="line"><span>' + esc(t('name')) + '</span><strong>' + esc(m.customer.name) + '</strong></div>' +
+    '<div class="line"><span>' + esc(t('phone')) + '</span><span>' + esc(m.customer.phone) + '</span></div>' +
+    (m.customer.vipActive ? '<div class="line"><span>VIP</span><span>' + esc(t('mo_vip_member')) + '</span></div>' : '') +
+    '<hr>' +
+    m.items.map((it) => '<div class="line"><span>' + esc(it.product_name) + (it.option_label ? ' (' + esc(it.option_label) + ')' : '') + ' × ' + it.qty + '</span><span>' + fmt(it.unit_price * it.qty) + '</span></div>').join('') +
+    '<hr>' +
+    '<div class="line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(subtotal) + '</span></div>' +
+    (vipDiscount > 0 ? '<div class="line"><span>' + esc(t('vip_discount')) + (p && p.vip_pct ? ' ' + p.vip_pct + '%' : '') + '</span><span>−' + fmt(vipDiscount) + '</span></div>' : '') +
+    '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(total) + '</strong></div>' +
+    '<div class="delivery-line">' + esc(deliveryLabel(m.delivery)) + ' — ' + esc(t(DELIVERY[m.delivery].noteKey)) + '</div>' +
+    '<div class="line"><span>' + esc(t('payment')) + '</span><span>' + esc(t(m.payment)) + (m.payment === 'transfer' ? ' — ' + esc(t(m.transferStatus === 'paid' ? 'mo_transfer_paid' : 'mo_transfer_pending')) : '') + '</span></div>' +
+    (m.note ? '<div class="order-note"><div class="order-note-label">' + esc(t('order_note')) + '</div>' + esc(m.note) + '</div>' : '') +
+    '</div>' +
+    '<div id="moCreateErr" class="error-text" hidden></div>' +
+    '<div class="row-flex" style="margin-top:12px"><button class="btn btn-outline" type="button" id="moPrevBtn">' + esc(t('mo_back')) + '</button>' +
+    '<button class="btn btn-primary" type="button" id="moCreateBtn" style="flex:1">' + esc(t('mo_create_voucher')) + '</button></div>';
+  body.innerHTML = inner;
+  $('#moBackBtn').addEventListener('click', () => loadManage('orders'));
+  $('#moPrevBtn').addEventListener('click', () => { mgManual.step = 3; renderManualOrder(body); });
+  $('#moCreateBtn').addEventListener('click', async () => {
+    const btn = $('#moCreateBtn');
+    const err = $('#moCreateErr');
+    btn.disabled = true; btn.textContent = t('loading');
+    try {
+      // fix-batch-83: order creation is NEVER retried after a timeout —
+      // a slow response may already have created the order, and a retry
+      // would create a second voucher.
+      const res = await api('/manage/orders', { method: 'POST', body: JSON.stringify({
+        customer_phone: m.customer.phone,
+        customer_name: m.isNew ? m.customer.name : undefined,
+        items: m.items.map((i) => ({ product_id: i.product_id, option_label: i.option_label, qty: i.qty })),
+        delivery_method: m.delivery,
+        address: m.delivery === 'pickup' ? '' : m.address,
+        payment: { method: m.payment, transfer_status: m.payment === 'transfer' ? m.transferStatus : undefined },
+        note: m.note,
+      }) });
+      mgManual.created = res;
+      renderManualOrder(body);
+    } catch (e) {
+      btn.disabled = false; btn.textContent = t('mo_create_voucher');
+      err.hidden = false;
+      err.textContent = t('error_load') + (e && e.data && e.data.error ? ' (' + e.data.error + ')' : '');
+    }
+  });
+}
+async function mgManualSearchCustomer(q) {
+  const res = $('#moCustResults');
+  if (!res) return;
+  const newBox = $('#moNewCust');
+  if (newBox) newBox.innerHTML = '';
+  res.innerHTML = '<div class="loading">' + esc(t('loading')) + '</div>';
+  try {
+    const data = await api('/manage/users?q=' + encodeURIComponent(q) + '&limit=10');
+    const list = data.users || [];
+    if (!list.length) {
+      res.innerHTML = '<div class="empty">' + esc(t('mo_no_customer')) + '</div>';
+      mgManualShowNewCustomer(q);
+      return;
+    }
+    res.innerHTML = list.map((u) => {
+      const vip = u.is_vip && u.vip_until && Date.parse(u.vip_until) > Date.now();
+      return '<button type="button" class="mo-cust" data-phone="' + esc(u.phone) + '">' +
+        '<div style="font-weight:700">' + esc(u.name) + (vip ? ' <span class="status-pill">' + esc(t('mo_vip_member')) + '</span>' : '') + '</div>' +
+        '<div class="muted">' + esc(u.phone) + (u.vip_code ? ' • ' + esc(u.vip_code) : '') + ' • ' + (u.orders_count || 0) + ' ' + esc(t('nav_orders')) + '</div>' +
+        (u.address ? '<div class="muted">' + esc(u.address) + '</div>' : '') + '</button>';
+    }).join('');
+    $$('#moCustResults .mo-cust').forEach((b) => b.addEventListener('click', () => {
+      const u = list.find((x) => x.phone === b.dataset.phone);
+      if (!u) return;
+      mgManual.customer = Object.assign({}, u, { vipActive: !!(u.is_vip && u.vip_until && Date.parse(u.vip_until) > Date.now()) });
+      mgManual.isNew = false; mgManual.address = u.address || '';
+      $$('#moCustResults .mo-cust').forEach((x) => x.classList.toggle('sel', x === b));
+      const nb = $('#moNextBtn');
+      if (nb) nb.disabled = false;
+    }));
+  } catch (e) {
+    res.innerHTML = '<div class="error-box">' + esc(t('error_load')) + '</div>';
+  }
+}
+function mgManualShowNewCustomer(q) {
+  const box = $('#moNewCust');
+  if (!box) return;
+  const clean = String(q || '').replace(/[\s-]/g, '');
+  const isPhone = /^09\d{7,9}$/.test(clean);
+  box.innerHTML =
+    '<div class="mg-card" style="background:#FDF7FC"><div style="font-weight:700">' + esc(t('mo_new_customer')) + '</div>' +
+    '<div class="muted" style="margin:6px 0">' + esc(t('mo_new_customer_hint')) + '</div>' +
+    '<div class="field"><label>' + esc(t('name')) + ' <span class="req">*</span></label><input id="moNewName" type="text"></div>' +
+    '<div class="field"><label>' + esc(t('phone')) + ' <span class="req">*</span></label><input id="moNewPhone" type="tel" value="' + esc(isPhone ? clean : '') + '" placeholder="09xxxxxxxxx"></div>' +
+    '<div id="moNewErr" class="error-text" hidden></div>' +
+    '<button class="btn btn-primary btn-block" type="button" id="moNewGoBtn">' + esc(t('mo_use_customer')) + '</button></div>';
+  $('#moNewGoBtn').addEventListener('click', () => {
+    const name = $('#moNewName').value.trim();
+    const phone = $('#moNewPhone').value.replace(/[\s-]/g, '');
+    const err = $('#moNewErr');
+    if (!name) { err.hidden = false; err.textContent = t('mo_name_required'); return; }
+    if (!/^09\d{7,9}$/.test(phone)) { err.hidden = false; err.textContent = t('mo_phone_invalid'); return; }
+    mgManual.customer = { name, phone, is_vip: false, vipActive: false, address: '' };
+    mgManual.isNew = true; mgManual.address = '';
+    mgManual.step = 2;
+    renderManualOrder($('#manageBody'));
+  });
+}
+async function mgManualSearchProducts(q) {
+  const res = $('#moProdResults');
+  if (!res) return;
+  res.innerHTML = '<div class="loading">' + esc(t('loading')) + '</div>';
+  try {
+    const data = await api('/manage/products?q=' + encodeURIComponent(q) + '&limit=10');
+    const list = (data.items || []).filter((p) => !p.deleted);
+    if (!list.length) {
+      res.innerHTML = '<div class="empty">' + esc(t('mo_no_products')) + '</div>';
+      return;
+    }
+    res.innerHTML = list.map((p) => {
+      const hasOpts = Array.isArray(p.options) && p.options.length;
+      const price = hasOpts ? Math.min.apply(null, p.options.map((o) => Number(o.price))) : unitPrice(p);
+      const off = !p.in_stock;
+      return '<div class="mo-prod"><div class="mo-prod-info"><div class="mo-prod-name">' + esc(p.name) + '</div>' +
+        '<div class="mo-prod-meta">' + esc(p.brand || '') + ' • ' + fmt(price) + (hasOpts ? ' ~' : '') + (off ? ' • ' + esc(t('out_stock')) : '') + (p.paused ? ' • ' + esc(t('mo_paused_tag')) : '') + '</div>' +
+        (hasOpts ? '<select class="mo-opt" data-pid="' + esc(p.id) + '" style="margin-top:6px;padding:8px;border:1.5px solid var(--line);border-radius:8px;max-width:100%">' +
+          p.options.map((o) => '<option value="' + esc(o.label) + '" data-price="' + Number(o.price) + '">' + esc(o.label) + ' — ' + fmt(o.price) + '</option>').join('') + '</select>' : '') +
+        '</div>' +
+        '<div class="mo-qty"><input type="number" class="mo-qty-input" data-pid="' + esc(p.id) + '" value="1" min="1" max="99" style="width:52px;padding:8px;border:1.5px solid var(--line);border-radius:8px">' +
+        '<button type="button" class="btn btn-primary" data-mo-add="' + esc(p.id) + '"' + (off ? ' disabled' : '') + '>' + esc(t('mo_add')) + '</button></div></div>';
+    }).join('');
+    $$('#moProdResults [data-mo-add]').forEach((b) => b.addEventListener('click', () => {
+      const pid = b.dataset.moAdd;
+      const p = list.find((x) => x.id === pid);
+      if (!p) return;
+      const sel = $('#moProdResults .mo-opt[data-pid="' + pid + '"]');
+      const optLabel = sel ? sel.value : null;
+      const optPrice = sel && sel.selectedOptions.length ? Number(sel.selectedOptions[0].dataset.price) : null;
+      const qtyInput = $('#moProdResults .mo-qty-input[data-pid="' + pid + '"]');
+      const qty = Math.max(1, Math.min(99, parseInt(qtyInput && qtyInput.value, 10) || 1));
+      const price = optPrice != null ? optPrice : unitPrice(p);
+      const existing = mgManual.items.find((i) => i.product_id === pid && (i.option_label || null) === (optLabel || null));
+      if (existing) existing.qty = Math.min(99, existing.qty + qty);
+      else mgManual.items.push({ product_id: pid, product_name: p.name, option_label: optLabel, qty, unit_price: price });
+      mgManual.preview = null;
+      mgManualPickRender();
+      toast(t('saved'));
+    }));
+  } catch (e) {
+    res.innerHTML = '<div class="error-box">' + esc(t('error_load')) + '</div>';
+  }
+}
+
 async function openAdminOrder(id) {
   openOverlay('#orderOverlay', '#orderModal');
   $('#orderBody').innerHTML = '<div class="loading">' + esc(t('loading')) + '</div>';
@@ -2431,6 +2872,7 @@ async function openAdminOrder(id) {
     const isOwner = state.user && (state.user.is_owner || state.user.phone === '095117366');
     $('#orderBody').innerHTML =
       '<div class="line"><span>' + esc(t('order_id')) + '</span><strong>' + esc(o.id) + '</strong></div>' +
+      (o.created_by_admin ? '<div class="line"><span>' + esc(t('mo_created_by')) + '</span><span>' + esc(t('admin_created')) + (o.created_by_phone ? ' — ' + esc(o.created_by_phone) : '') + '</span></div>' : '') +
       '<div class="line"><span>' + esc(t('status')) + '</span><span class="status-pill" id="adminOrderPill">' + esc(statusLabel(o.status)) + '</span></div>' +
       (isOwner ? '<div style="margin-top:10px"><button type="button" class="btn btn-outline btn-block" id="adminHistoryBtn">' + esc(t('view_history')) + '</button></div>' : '') +
       '<div class="line"><span>' + esc(t('date')) + '</span><span>' + esc(fmtDate(o.created_at)) + '</span></div>' +
