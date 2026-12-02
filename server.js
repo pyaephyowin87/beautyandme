@@ -1641,6 +1641,16 @@ async function nextVoucherNumber(ymd) {
           if (Number.isFinite(n) && n > max) max = n;
         }
       }
+      // fix-batch-90: voucher numbers of deleted orders must never be
+      // reused — deleted orders are gone from the list above, so count
+      // the recorded ids (see DELETE /api/manage/orders/:id) as used too.
+      const gone = (await store.getSetting('deleted_voucher_numbers')) || [];
+      for (const id of Array.isArray(gone) ? gone : []) {
+        if (typeof id === 'string' && id.startsWith(prefix)) {
+          const n = parseInt(id.slice(prefix.length), 10);
+          if (Number.isFinite(n) && n > max) max = n;
+        }
+      }
       const candidate = prefix + String(max + 1).padStart(4, '0');
       if (!(await store.getOrder(candidate))) return candidate;
       // Taken since we listed (another instance): recompute from fresh data.
@@ -2322,6 +2332,37 @@ app.post('/api/manage/orders/cleanup', authMiddleware, ownerMiddleware, async (r
   } catch (err) { return next(err); }
 });
 
+// ---------- Manage: delete ONE order (fix-batch-90) ----------
+// Owner only (Pyae's call 2026-12-02) — managers and sale staff get 403.
+// A delivered order can never be deleted: the record of money + goods
+// must survive. Stock taken by a wiped pre-delivery order is returned,
+// same rule as cancelling (the bulk cleanup above). The order's payment
+// screenshots and inbox rows go with it. The voucher number is recorded
+// in settings so nextVoucherNumber never reuses it.
+app.delete('/api/manage/orders/:id', authMiddleware, ownerMiddleware, async (req, res, next) => {
+  try {
+    const order = await store.getOrder(req.params.id);
+    if (!order) return res.status(404).json({ error: 'order_not_found' });
+    if (order.status === 'delivered') return res.status(400).json({ error: 'cannot_delete_delivered' });
+    const PRE_DELIVERY = ['pending', 'confirmed', 'delivering'];
+    if (order.stock_adjusted && !order.stock_returned && PRE_DELIVERY.includes(order.status)) {
+      const products = await store.listProducts();
+      const byId = new Map(products.map((p) => [p.id, p]));
+      applyStockChange(byId, order.items || [], +1);
+      for (const p of new Set((order.items || []).map((oi) => byId.get(oi.product_id)).filter(Boolean))) await store.saveProduct(p);
+    }
+    const deletedScreenshots = await store.deleteScreenshots([order.id]);
+    const deletedNotifications = await store.deleteNotificationsForOrders([order.id]);
+    const deletedOrders = await store.deleteOrders([order.id]);
+    const gone = (await store.getSetting('deleted_voucher_numbers')) || [];
+    const list = Array.isArray(gone) ? gone.slice() : [];
+    if (!list.includes(order.id)) list.push(order.id);
+    await store.setSetting('deleted_voucher_numbers', list.slice(-500));
+    await logActivity(req, 'order_delete', 'order', order.id, `Deleted order ${order.id} — ${Number(order.total) || 0} Ks`);
+    return res.json({ ok: true, deleted_orders: deletedOrders, deleted_notifications: deletedNotifications, deleted_screenshots: deletedScreenshots, total_amount: Number(order.total) || 0 });
+  } catch (err) { return next(err); }
+});
+
 app.get('/api/manage/orders/:id', authMiddleware, orderStaffMiddleware, async (req, res, next) => {
   try {
     const order = await store.getOrder(req.params.id);
@@ -2860,12 +2901,22 @@ app.patch('/api/manage/users/:phone/password', authMiddleware, managerMiddleware
 // real remaining validity instead of a fresh 1 year. The date is stored at
 // 23:59:59 UTC so the card stays valid through the whole expiry date in
 // Yangon time. Every expiry change is logged (vip_expiry_update).
-app.patch('/api/manage/users/:phone/vip', authMiddleware, ownerMiddleware, async (req, res, next) => {
+// fix-batch-90: managers may GRANT a VIP card (Pyae 2026-12-02) —
+// revoke, expiry edits and birthday edits stay owner-only, so the
+// route is manager-gated and the handler enforces the split below.
+app.patch('/api/manage/users/:phone/vip', authMiddleware, managerMiddleware, async (req, res, next) => {
   try {
     const phone = normalizePhone(req.params.phone);
     const user = await store.getUserByPhone(phone);
     if (!user) return res.status(404).json({ error: 'user_not_found' });
     const b = req.body || {};
+    // A manager may only do a pure first grant: is_vip true, no birthday
+    // field, and the customer is not already a VIP. Everything else
+    // (revoke, expiry-only edit, birthday edit, re-granting a VIP) is
+    // owner-only.
+    const isOwner = req.user && req.user.phone === MANAGER_PHONE;
+    const isPureGrant = b.is_vip === true && b.vip_birthday === undefined && !user.is_vip;
+    if (!isOwner && !isPureGrant) return res.status(403).json({ error: 'forbidden' });
     const settings = await getVipSettings();
     const wasActive = isVipActive(user);
     const oldUntil = user.vip_until || null;

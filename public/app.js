@@ -123,7 +123,7 @@ const I18N = {
     mig_remove_btn: 'WP ပုံတွေ အကုန် ဖြုတ်မယ်',
     confirm_remove_external: 'WP ပုံတွေ အကုန် ဖြုတ်မှာ သေချာလား? ပုံဖြုတ်လိုက်တဲ့ ပစ္စည်းတွေက "ပုံ မရှိသေးပါ" လို့ ပြမယ် — ဝန်ထမ်းတွေ ပြန်ထည့်မှ ပုံပြန်ပေါ်မယ်။',
     mig_removed: 'ဖြုတ်ပြီးပါပြီ',
-    cleanup_orders_btn: 'စမ်းသပ် order တွေ အကုန် ဖျက်မယ်', cleanup_orders_hint: 'ဆိုင်ဖွင့်ခါနီး စမ်းသပ် order တွေကို တစ်ခါတည်း ရှင်းဖို့ — တစ်ကြိမ်သာ သုံးလို့ရတယ်', cleanup_orders_now: 'ခု ရှိတဲ့ order', cleanup_orders_confirm: 'order တွေ အကုန် ဖျက်မှာ သေချာလား? ပြန်မရဘူး။ User၊ VIP၊ coupon၊ ပစ္စည်း တွေ မထိပါဘူး။', cleanup_orders_done: 'ဖျက်ပြီးပါပြီ', action_orders_cleanup: 'စမ်းသပ် order တွေ ဖျက်တယ်',
+    cleanup_orders_btn: 'စမ်းသပ် order တွေ အကုန် ဖျက်မယ်', cleanup_orders_hint: 'ဆိုင်ဖွင့်ခါနီး စမ်းသပ် order တွေကို တစ်ခါတည်း ရှင်းဖို့ — တစ်ကြိမ်သာ သုံးလို့ရတယ်', cleanup_orders_now: 'ခု ရှိတဲ့ order', cleanup_orders_confirm: 'order တွေ အကုန် ဖျက်မှာ သေချာလား? ပြန်မရဘူး။ User၊ VIP၊ coupon၊ ပစ္စည်း တွေ မထိပါဘူး။', cleanup_orders_done: 'ဖျက်ပြီးပါပြီ', action_orders_cleanup: 'စမ်းသပ် order တွေ ဖျက်တယ်', order_delete: 'ဖျက်မယ်', order_delete_confirm: 'ဒီ order ကို ဖျက်မှာ သေချာလား? ပြန်မရဘူး။', order_delete_done: 'Order ဖျက်လိုက်ပါပြီ', order_delete_delivered: 'ပို့ပြီးသား order ကို ဖျက်လို့မရပါ', action_order_delete: 'Order ဖျက်တယ်',
     action_image_migrate: 'ပုံတွေ ဆိုင်ထဲ ရွှေ့တယ်',
     products: 'ပစ္စည်းများ', orders: 'အော်ဒါများ', sales: 'ရောင်းအား', customers: 'ဝယ်သူများ',
     rename_title: 'Brand / Category ပြင်မယ်', rename_new_name: 'နာမည် အသစ်', rename_btn: 'ပြင်မယ်', rename_done: 'ပြင်ပြီးပါပြီ',
@@ -347,7 +347,7 @@ const I18N = {
     mig_remove_btn: 'Remove all WP photos',
     confirm_remove_external: 'Remove all WP photos? Those products will show "No photo yet" until staff re-add their photos.',
     mig_removed: 'Removed',
-    cleanup_orders_btn: 'Delete all test orders', cleanup_orders_hint: 'One-time cleanup before go-live — removes every test order. Can only be used once.', cleanup_orders_now: 'Orders now', cleanup_orders_confirm: 'Delete ALL orders? This cannot be undone. Users, VIPs, coupons and products are not touched.', cleanup_orders_done: 'Deleted', action_orders_cleanup: 'Deleted test orders',
+    cleanup_orders_btn: 'Delete all test orders', cleanup_orders_hint: 'One-time cleanup before go-live — removes every test order. Can only be used once.', cleanup_orders_now: 'Orders now', cleanup_orders_confirm: 'Delete ALL orders? This cannot be undone. Users, VIPs, coupons and products are not touched.', cleanup_orders_done: 'Deleted', action_orders_cleanup: 'Deleted test orders', order_delete: 'Delete', order_delete_confirm: 'Delete this order? This cannot be undone.', order_delete_done: 'Order deleted', order_delete_delivered: 'A delivered order cannot be deleted', action_order_delete: 'Deleted an order',
     action_image_migrate: 'Moved photos into the shop',
     products: 'Products', orders: 'Orders', sales: 'Sales', customers: 'Customers',
     rename_title: 'Rename brand / category', rename_new_name: 'New name', rename_btn: 'Rename', rename_done: 'Renamed',
@@ -2958,7 +2958,12 @@ async function openAdminOrder(id) {
       shotSection +
       '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('change_status')) + '</div>' +
       '<div class="row-flex" style="flex-wrap:wrap">' + ORDER_STATUSES.map((s) =>
-        '<button type="button" class="btn ' + (o.status === s ? 'btn-primary' : 'btn-outline') + '" data-mgstatus="' + s + '">' + esc(statusLabel(s)) + '</button>').join('') + '</div>';
+        '<button type="button" class="btn ' + (o.status === s ? 'btn-primary' : 'btn-outline') + '" data-mgstatus="' + s + '">' + esc(statusLabel(s)) + '</button>').join('') + '</div>' +
+      // fix-batch-90: owner-only per-order delete (Pyae 2026-12-02).
+      // Managers never see it; delivered orders can never be deleted.
+      (isOwner && o.status !== 'delivered'
+        ? '<hr><div style="margin-top:10px"><button type="button" class="btn btn-danger btn-block" id="adminOrderDeleteBtn">🗑️ ' + esc(t('order_delete')) + '</button></div>'
+        : '');
     if (o.has_screenshot) loadAdminScreenshot(o.id);
     // fix-batch-87 (3): print the voucher on the shop's 80mm thermal
     // printer via the browser print dialog — anyone who can open the
@@ -2966,6 +2971,22 @@ async function openAdminOrder(id) {
     // Activity log (order_print) from inside printVoucher().
     const printBtn = $('#adminPrintBtn');
     if (printBtn) printBtn.addEventListener('click', () => printVoucher(o, vipScan, showVipScan));
+    // fix-batch-90: delete this order (owner only). The server refuses
+    // delivered orders (400) and non-owners (403). The call is idempotent
+    // (fb83), so a retry after a timeout that already deleted returns ok.
+    const delBtn = $('#adminOrderDeleteBtn');
+    if (delBtn) delBtn.addEventListener('click', async () => {
+      if (!window.confirm(o.id + ' — ' + fmt(o.total) + '\n' + t('order_delete_confirm'))) return;
+      try {
+        await api('/manage/orders/' + encodeURIComponent(o.id), { method: 'DELETE', idempotent: true });
+        toast(t('order_delete_done'));
+        closeOverlay('#orderOverlay', '#orderModal');
+        loadMgOrders(true);
+      } catch (e) {
+        const code = (e && e.data && e.data.error) || '';
+        toast(code === 'cannot_delete_delivered' ? t('order_delete_delivered') : e.status === 403 ? t('owner_only') : t('error_load'));
+      }
+    });
     // fix-batch-87 (1): save the admin note. Same-value PATCH, so it is
     // idempotent (fb83) and safe to retry after a slow-request abort.
     const noteSaveBtn = $('#adminNoteSave');
@@ -3472,6 +3493,7 @@ async function loadMgUsers(reset) {
   if (mgUsers.q) params.set('q', mgUsers.q);
   if (mgUsers.filter && mgUsers.filter !== 'all') params.set('vip', mgUsers.filter);
   const isOwner = state.user && state.user.phone === '095117366';
+  const isManager = !!(state.user && state.user.is_manager);
   try {
     const data = await api('/manage/users?' + params.toString());
     const items = data.users || [];
@@ -3489,16 +3511,17 @@ async function loadMgUsers(reset) {
       '</div>' +
       '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + esc(t('vip_lifetime')) + ': ' + fmt(u.lifetime_total || 0) +
       (u.is_vip ? ' · 💎 ' + esc(t('vip_member')) + (u.vip_code ? ' · ' + esc(t('vip_code')) + ' ' + esc(u.vip_code) : '') + (u.vip_until ? ' — ' + esc(t('vip_valid_until')) + ' ' + esc(u.vip_until.slice(0, 10)) + ' · ' + Math.max(0, Math.ceil((Date.parse(u.vip_until) - Date.now()) / 86400000)) + ' ' + esc(t('vip_days_left')) : '') : '') + (u.vip_birthday ? ' · 🎂 ' + esc(t('vip_birthday')) + ' ' + esc(u.vip_birthday.slice(0, 10)) : '') + '</div>' +
-      // fix-batch-80 item 1: VIP actions (grant/revoke/extend/expiry/
-      // birthday) are owner-only — managers see the VIP status line above
-      // but no buttons. The server enforces the same rule (403).
-      (isOwner ?
+      // fix-batch-80 item 1: VIP actions were owner-only. fix-batch-90
+      // (Pyae 2026-12-02): managers can GRANT a VIP card (first grant
+      // only) — revoke/extend/expiry-edit/birthday stay owner-only, and
+      // the server enforces the same split (403).
+      ((isOwner || (isManager && !u.is_vip)) ?
       '<div class="row-flex" style="margin-top:8px;flex-wrap:wrap">' +
       '<button type="button" class="btn btn-outline btn-sm" data-vipgrant="' + esc(u.phone) + '" data-isvip="' + (u.is_vip ? '1' : '0') + '">' + esc(u.is_vip ? t('vip_revoke') : t('vip_grant')) + '</button>' +
-      (u.is_vip ? '<button type="button" class="btn btn-outline btn-sm" data-vipextend="' + esc(u.phone) + '">' + esc(t('vip_extend')) + '</button>' : '') +
-      (u.is_vip ? '<button type="button" class="btn btn-outline btn-sm" data-vipexpiryedit="' + esc(u.phone) + '">' + esc(t('vip_expiry_edit')) + '</button>' : '') +
-      '<label class="bday-field">🎂 ' + esc(t('vip_birthday')) + ' <input type="date" value="' + esc(u.vip_birthday || '') + '" data-vipbday="' + esc(u.phone) + '"></label>' +
-      '<button type="button" class="btn btn-outline btn-sm" data-vipbdaysave="' + esc(u.phone) + '">' + esc(t('save')) + '</button>' +
+      (isOwner && u.is_vip ? '<button type="button" class="btn btn-outline btn-sm" data-vipextend="' + esc(u.phone) + '">' + esc(t('vip_extend')) + '</button>' : '') +
+      (isOwner && u.is_vip ? '<button type="button" class="btn btn-outline btn-sm" data-vipexpiryedit="' + esc(u.phone) + '">' + esc(t('vip_expiry_edit')) + '</button>' : '') +
+      (isOwner ? '<label class="bday-field">🎂 ' + esc(t('vip_birthday')) + ' <input type="date" value="' + esc(u.vip_birthday || '') + '" data-vipbday="' + esc(u.phone) + '"></label>' +
+      '<button type="button" class="btn btn-outline btn-sm" data-vipbdaysave="' + esc(u.phone) + '">' + esc(t('save')) + '</button>' : '') +
       '</div>' +
       // VIP expiry form (fix-batch-69): grant opens it with the default
       // (today + 1 year); edit opens it prefilled with the current date.
@@ -3674,7 +3697,7 @@ async function loadMgUsers(reset) {
 }
 
 /* ---------------- manage: activity log (owner only) ---------------- */
-const ACTIVITY_ACTIONS = ['order_create', 'order_status', 'order_edit', 'order_coupon', 'password_reset', 'manager_add', 'manager_remove', 'staff_add', 'staff_remove', 'product_create', 'product_update', 'product_photo_add', 'product_photo_remove', 'coupon_create', 'coupon_delete', 'payments_update', 'app_links_update', 'woocommerce_settings', 'woocommerce_import', 'image_migrate'];
+const ACTIVITY_ACTIONS = ['order_create', 'order_status', 'order_edit', 'order_coupon', 'order_delete', 'password_reset', 'manager_add', 'manager_remove', 'staff_add', 'staff_remove', 'product_create', 'product_update', 'product_photo_add', 'product_photo_remove', 'coupon_create', 'coupon_delete', 'payments_update', 'app_links_update', 'woocommerce_settings', 'woocommerce_import', 'image_migrate'];
 function activityLabel(a) { return t('action_' + a); }
 let mgActivity = { q: '', action: '', offset: 0, items: [] };
 async function renderManageActivity(body) {
