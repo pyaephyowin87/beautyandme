@@ -2969,7 +2969,11 @@ app.patch('/api/manage/users/:phone/vip', authMiddleware, managerMiddleware, asy
 // Extend a VIP card by one validity period (admin only, manual). Extending
 // from the current expiry (not from today) so remaining days are not lost;
 // an expired card restarts from today.
-app.post('/api/manage/users/:phone/vip-extend', authMiddleware, ownerMiddleware, async (req, res, next) => {
+// fix-batch-91 (Pyae 2026-12-02): managers may extend too — the owner is
+// not always in the shop and an expired card should not wait for him.
+// The action is bounded (+1 validity period, no arbitrary date) and is
+// logged + notified, so the owner can audit it. Revoke stays owner-only.
+app.post('/api/manage/users/:phone/vip-extend', authMiddleware, managerMiddleware, async (req, res, next) => {
   try {
     const phone = normalizePhone(req.params.phone);
     const user = await store.getUserByPhone(phone);

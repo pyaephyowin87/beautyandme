@@ -3513,12 +3513,14 @@ async function loadMgUsers(reset) {
       (u.is_vip ? ' · 💎 ' + esc(t('vip_member')) + (u.vip_code ? ' · ' + esc(t('vip_code')) + ' ' + esc(u.vip_code) : '') + (u.vip_until ? ' — ' + esc(t('vip_valid_until')) + ' ' + esc(u.vip_until.slice(0, 10)) + ' · ' + Math.max(0, Math.ceil((Date.parse(u.vip_until) - Date.now()) / 86400000)) + ' ' + esc(t('vip_days_left')) : '') : '') + (u.vip_birthday ? ' · 🎂 ' + esc(t('vip_birthday')) + ' ' + esc(u.vip_birthday.slice(0, 10)) : '') + '</div>' +
       // fix-batch-80 item 1: VIP actions were owner-only. fix-batch-90
       // (Pyae 2026-12-02): managers can GRANT a VIP card (first grant
-      // only) — revoke/extend/expiry-edit/birthday stay owner-only, and
-      // the server enforces the same split (403).
-      ((isOwner || (isManager && !u.is_vip)) ?
+      // only). fix-batch-91: managers can also EXTEND a VIP card (+1 yr
+      // from the current expiry, or from today if expired). Revoke,
+      // expiry-edit and birthday stay owner-only; the server enforces
+      // the same split (403).
+      ((isOwner || isManager) ?
       '<div class="row-flex" style="margin-top:8px;flex-wrap:wrap">' +
-      '<button type="button" class="btn btn-outline btn-sm" data-vipgrant="' + esc(u.phone) + '" data-isvip="' + (u.is_vip ? '1' : '0') + '">' + esc(u.is_vip ? t('vip_revoke') : t('vip_grant')) + '</button>' +
-      (isOwner && u.is_vip ? '<button type="button" class="btn btn-outline btn-sm" data-vipextend="' + esc(u.phone) + '">' + esc(t('vip_extend')) + '</button>' : '') +
+      ((isOwner || !u.is_vip) ? '<button type="button" class="btn btn-outline btn-sm" data-vipgrant="' + esc(u.phone) + '" data-isvip="' + (u.is_vip ? '1' : '0') + '">' + esc(u.is_vip ? t('vip_revoke') : t('vip_grant')) + '</button>' : '') +
+      (u.is_vip ? '<button type="button" class="btn btn-outline btn-sm" data-vipextend="' + esc(u.phone) + '">' + esc(t('vip_extend')) + '</button>' : '') +
       (isOwner && u.is_vip ? '<button type="button" class="btn btn-outline btn-sm" data-vipexpiryedit="' + esc(u.phone) + '">' + esc(t('vip_expiry_edit')) + '</button>' : '') +
       (isOwner ? '<label class="bday-field">🎂 ' + esc(t('vip_birthday')) + ' <input type="date" value="' + esc(u.vip_birthday || '') + '" data-vipbday="' + esc(u.phone) + '"></label>' +
       '<button type="button" class="btn btn-outline btn-sm" data-vipbdaysave="' + esc(u.phone) + '">' + esc(t('save')) + '</button>' : '') +
@@ -3526,7 +3528,9 @@ async function loadMgUsers(reset) {
       // VIP expiry form (fix-batch-69): grant opens it with the default
       // (today + 1 year); edit opens it prefilled with the current date.
       // Quick chips set the date; the summary shows days left live.
-      '<div data-vipexpiryform="' + esc(u.phone) + '" data-vipexpirymode="' + (u.is_vip ? 'edit' : 'grant') + '" data-vipexpirycurrent="' + esc(u.vip_until ? u.vip_until.slice(0, 10) : '') + '" hidden style="margin-top:10px">' +
+      // Managers never need it for a VIP (extend takes no date), so it
+      // renders only for the owner or for a grant.
+      ((isOwner || !u.is_vip) ? '<div data-vipexpiryform="' + esc(u.phone) + '" data-vipexpirymode="' + (u.is_vip ? 'edit' : 'grant') + '" data-vipexpirycurrent="' + esc(u.vip_until ? u.vip_until.slice(0, 10) : '') + '" hidden style="margin-top:10px">' +
       '<div style="font-size:13px;color:var(--muted);margin-bottom:6px">' + esc(t('vip_expiry_hint')) + '</div>' +
       '<div class="row-flex">' +
       '<label class="bday-field">' + esc(t('vip_expiry_date')) + ' <input type="date" value="' + (u.is_vip && u.vip_until ? esc(u.vip_until.slice(0, 10)) : vipDefaultExpiry()) + '" data-vipexpiryinput="' + esc(u.phone) + '"></label>' +
@@ -3539,7 +3543,7 @@ async function loadMgUsers(reset) {
       '</div>' +
       '<div data-vipexpirysummary="' + esc(u.phone) + '" style="font-size:13px;color:var(--muted);margin-top:6px"></div>' +
       '<div class="row-flex" style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" data-vipexpirysave="' + esc(u.phone) + '">' + esc(u.is_vip ? t('save') : t('vip_grant')) + '</button></div>' +
-      '</div>' : '') +
+      '</div>' : '') : '') +
       '<div class="row-flex" style="margin-top:10px;flex-wrap:wrap">' +
       '<button type="button" class="btn btn-outline btn-sm" data-mgpw="' + esc(u.phone) + '">' + esc(t('set_password')) + '</button>' +
       (isOwner && !u.is_owner ? '<button type="button" class="btn btn-outline btn-sm" data-mgmgr="' + esc(u.phone) + '" data-ismgr="' + (u.is_manager ? '1' : '0') + '">' + esc(u.is_manager ? t('remove_manager') : t('make_manager')) + '</button>' : '') +
