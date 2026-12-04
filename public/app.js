@@ -2199,7 +2199,9 @@ async function doCheckin() {
   const msg = $('#checkinMsg');
   if (btn) btn.disabled = true;
   try {
-    const res = await api('/checkin', { method: 'POST', body: JSON.stringify({}) });
+    // fb94: idempotent — the server returns already_done if today is already
+    // recorded, so a retry after a timeout can never double-issue a coupon.
+    const res = await api('/checkin', { method: 'POST', body: JSON.stringify({}), idempotent: true });
     state.checkin = res;
     paintCheckinRow();
     if (msg) {
