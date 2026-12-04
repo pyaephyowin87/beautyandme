@@ -101,6 +101,10 @@ const I18N = {
     choose_account: 'ငွေလွှဲမည့် အကောင့် ရွေးပါ', copy: 'Copy', copied: 'ကူးပြီးပါပြီ',
     screenshot: 'ငွေလွှဲပြေစာ Screenshot တင်ပါ',
     screenshot_hint: 'ငွေလွှဲပြီးရင် Screenshot တင်မှ အော်ဒါ တင်လို့ရပါမယ်။ Screenshot မတင်ဘဲ အော်ဒါ တင်လို့မရပါ။',
+    shot_upload_title: 'ငွေလွှဲပြီးရင် Screenshot ဒီမှာ တင်ပါ',
+    shot_upload_sub: 'လွှဲပြီးသား Screenshot ပုံကို ရွေးပါ',
+    shot_change: 'Screenshot ပုံ ပြောင်းချင်ရင် ဒီကို နှိပ်ပါ',
+    shot_uploaded: 'Screenshot တင်ပြီးပါပြီ',
     place_order: 'အော်ဒါ တင်မယ်',
     order_success: 'အော်ဒါ တင်ပြီးပါပြီ!', order_id: 'အော်ဒါ နံပါတ်',
     transfer_note: 'လွှဲငွေသည် ပစ္စည်းဖိုး Total သာ ဖြစ်ပါတယ်။ ပို့ခကို ပစ္စည်းရောက်မှ ပေးပါ။',
@@ -353,6 +357,10 @@ const I18N = {
     choose_account: 'Choose a transfer account', copy: 'Copy', copied: 'Copied',
     screenshot: 'Upload transfer receipt screenshot',
     screenshot_hint: 'Please upload your transfer screenshot before placing the order. You cannot place a transfer order without it.',
+    shot_upload_title: 'After transferring, upload your screenshot here',
+    shot_upload_sub: 'Choose the screenshot of your completed transfer',
+    shot_change: 'Tap here to change the screenshot',
+    shot_uploaded: 'Screenshot uploaded',
     place_order: 'Place Order',
     order_success: 'Order placed!', order_id: 'Order ID',
     transfer_note: 'Your transfer covers the products Total only. Please pay the delivery fee to the courier on delivery.',
@@ -1655,8 +1663,12 @@ async function openCheckout() {
     '<div id="transferBox"' + (state.co.payment === 'transfer' ? '' : ' hidden') + '>' +
     '<div class="field" style="margin-top:12px"><label>' + esc(t('choose_account')) + '</label><div id="payAccounts"></div></div>' +
     '<div id="shotBox"' + (state.co.account || state.co.screenshot ? '' : ' hidden') + '>' +
-    '<div class="field"><label>' + esc(t('screenshot')) + '</label><input id="shotInput" type="file" accept="image/*"></div>' +
+    '<label class="shot-drop" for="shotInput"><span class="shot-drop-icon">📷</span>' +
+    '<span class="shot-drop-title">' + esc(t('shot_upload_title')) + '</span>' +
+    '<span class="shot-drop-sub">' + esc(t('shot_upload_sub')) + '</span></label>' +
+    '<input id="shotInput" class="shot-input" type="file" accept="image/*">' +
     '<div id="shotPreview" class="shot-preview"></div>' +
+    '<div id="shotDone" class="shot-done" hidden>✓ ' + esc(t('shot_uploaded')) + '</div>' +
     '</div></div></div>' +
 
     (checkinCardHtml ? '<div class="checkout-card" id="coCheckinCard">' + checkinCardHtml + '</div>' : '') +
@@ -1666,7 +1678,7 @@ async function openCheckout() {
     '<div id="coHint" class="hint" hidden></div>' +
     '<button id="placeOrderBtn" class="btn btn-primary btn-block" type="button">' + esc(t('place_order')) + '</button>';
   renderPayAccounts();
-  if (state.co.screenshot) $('#shotPreview').innerHTML = '<img src="' + esc(state.co.screenshot) + '" alt="screenshot">';
+  paintShotBox();
   wireCheckout();
   updatePlaceButton();
 }
@@ -1741,6 +1753,7 @@ function wireCheckout() {
       state.co.payment = r.value;
       $('#transferBox').hidden = r.value !== 'transfer';
       if (r.value !== 'transfer') { state.co.account = null; state.co.screenshot = null; }
+      paintShotBox();
       updatePlaceButton();
     });
   });
@@ -1769,7 +1782,7 @@ function wireCheckout() {
       });
     }
     state.co.screenshot = dataUrl;
-    $('#shotPreview').innerHTML = '<img src="' + esc(dataUrl) + '" alt="screenshot">';
+    paintShotBox();
     updatePlaceButton();
   });
   // fix-batch-93: check-in coupon checkboxes — picking one re-renders the
@@ -1784,17 +1797,30 @@ function wireCheckout() {
   }));
   $('#placeOrderBtn').addEventListener('click', placeOrder);
 }
+// fix-batch-98: paint the screenshot box — big upload drop zone when empty,
+// preview + green check + "tap to change" once a screenshot is attached.
+function paintShotBox() {
+  const box = $('#shotBox');
+  if (!box) return;
+  const has = !!state.co.screenshot;
+  const title = box.querySelector('.shot-drop-title');
+  if (title) title.textContent = t(has ? 'shot_change' : 'shot_upload_title');
+  $('#shotPreview').innerHTML = has ? '<img src="' + esc(state.co.screenshot) + '" alt="screenshot">' : '';
+  const done = $('#shotDone');
+  if (done) done.hidden = !has;
+}
 function updatePlaceButton() {
-  const btn = $('#placeOrderBtn');
+  // fix-batch-98: the button is NEVER disabled for a missing screenshot —
+  // a dead button tells the customer nothing. It stays tappable and the tap
+  // itself scrolls to the screenshot box and pulses it (placeOrder below).
+  // The amber hint above the button still warns while it is missing.
   const hint = $('#coHint');
-  if (!btn) return;
+  if (!hint) return;
   if (state.co.payment === 'transfer' && !state.co.screenshot) {
-    btn.disabled = true;
     hint.hidden = false;
     hint.className = 'hint warn';
     hint.textContent = t('screenshot_hint');
   } else {
-    btn.disabled = false;
     hint.hidden = true;
   }
 }
@@ -1825,8 +1851,15 @@ async function placeOrder() {
   if (!/^0\d{7,11}$/.test(phone.replace(/[\s-]/g, ''))) { showFieldError('coPhone', 'invalid_phone'); return; }
   if (state.co.payment === 'transfer' && !state.co.screenshot) {
     err.textContent = t('screenshot_required_err'); err.hidden = false;
-    const tb = $('#transferBox');
-    if (tb) tb.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // fix-batch-98: point at the exact missing step — reveal the box, scroll
+    // to it and pulse it, so the tap always answers "what is missing?".
+    const sb = $('#shotBox');
+    if (sb) {
+      sb.hidden = false;
+      sb.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const drop = sb.querySelector('.shot-drop');
+      if (drop) { drop.classList.add('attn'); setTimeout(() => drop.classList.remove('attn'), 2600); }
+    }
     return;
   }
   const btn = $('#placeOrderBtn');

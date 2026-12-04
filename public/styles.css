@@ -353,6 +353,16 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .copy-btn{border:1.5px solid var(--purple);background:#fff;color:var(--purple);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;white-space:nowrap}
 .shot-preview{margin-top:10px}
 .shot-preview img{max-width:160px;border-radius:10px;border:1px solid var(--line)}
+/* fix-batch-98: big tappable screenshot upload box — the plain "Choose File"
+   input was too easy to skip, so the box itself says what to do. */
+.shot-drop{display:block;border:2px dashed var(--pink);background:#FDE7F0;border-radius:14px;padding:18px 14px;text-align:center;cursor:pointer}
+.shot-drop-icon{font-size:28px;display:block}
+.shot-drop-title{display:block;font-weight:700;font-size:15px;margin-top:4px}
+.shot-drop-sub{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+.shot-input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.shot-done{color:#1a7f37;font-weight:700;margin-top:8px}
+.shot-drop.attn{animation:shotPulse .8s ease-in-out 3}
+@keyframes shotPulse{0%,100%{box-shadow:0 0 0 0 rgba(215,66,126,0)}50%{box-shadow:0 0 0 6px rgba(215,66,126,.35)}}
 .hint{font-size:13px;color:var(--muted);margin-top:8px}
 .hint.warn{color:#B3261E;font-weight:600}
 .order-summary-line{display:flex;justify-content:space-between;padding:4px 0;font-size:15px}
