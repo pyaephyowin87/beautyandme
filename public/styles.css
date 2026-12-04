@@ -44,8 +44,9 @@ h1,h2,h3{margin:0}
    button and the first item's photo + name on mobile. Still above page
    content, and still below the bottom nav (40) and all modals (50+). */
 .header-row{display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:1024px;margin:0 auto}
-.logo-btn{background:none;border:none;padding:0;display:flex;align-items:center;gap:8px}
+.logo-btn{background:none;border:none;padding:0;display:flex;align-items:center;gap:8px;flex-shrink:0}
 .logo-img{height:44px;width:auto;border-radius:10px}
+.auth-name{display:inline-block;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
 .logo-fallback{font-size:22px;font-weight:800;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 .header-actions{display:flex;gap:8px;align-items:center}
 .search-row{display:flex;gap:8px;max-width:1024px;margin:10px auto 0;align-items:center}

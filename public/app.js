@@ -2074,7 +2074,9 @@ function paintVipBadge() {
   const btn = $('#authBtn');
   if (!btn) return;
   if (!state.user) { btn.textContent = t('login'); return; }
-  btn.innerHTML = esc(state.user.name || '') +
+  // fb95: long names truncate with … so the pill can never squeeze the logo.
+  // Full name stays on the VIP card / Account page / welcome strip.
+  btn.innerHTML = '<span class="auth-name" title="' + esc(state.user.name || '') + '">' + esc(state.user.name || '') + '</span>' +
     (state.vip && state.vip.is_vip ? ' <span class="vip-badge">💎 VIP</span>' : '');
 }
 function paintVipStrip() {
