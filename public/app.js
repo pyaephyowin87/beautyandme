@@ -17,6 +17,30 @@ const I18N = {
     mtab_catalog: 'ပစ္စည်းများ', mtab_coupons: 'Coupon များ', mtab_vip: 'VIP',
     mtab_banner: 'Banner', mtab_payments: 'ငွေပေးချေမှု', mtab_applink: 'App link',
     mtab_woocommerce: 'WooCommerce', mtab_activity: 'လှုပ်ရှားမှု', mtab_devices: 'စက်ပစ္စည်းများ',
+    // Daily Check-in (fix-batch-93): weekly 1,000 Ks coupon for a 7-day streak.
+    checkin_title: 'Daily Check-in',
+    checkin_row_hint: '၇ ရက် ပြည့်ရင် 1,000 Ks Coupon ရမယ်',
+    checkin_days_streak: 'ရက် ဆက်တိုက်',
+    checkin_done_today: 'ဒီနေ့ လုပ်ပြီးပြီ',
+    checkin_coupon_many: 'စောင်',
+    checkin_subtitle: 'နေ့တိုင်း ဝင်ပြီး Check-in လုပ်ပါ',
+    checkin_reward_line: '၇ ရက် ပြည့်ရင် 1,000 Ks Coupon — တခြား discount တွေနဲ့လည်း ပေါင်းသုံးလို့ရတယ်',
+    checkin_do: 'Check-in လုပ်မယ်',
+    checkin_done_btn: 'ဒီနေ့ လုပ်ပြီးပါပြီ',
+    checkin_earned: 'Coupon ရပြီ!',
+    checkin_my_coupons: 'ငါ့ Coupon တွေ',
+    checkin_no_coupons: 'Coupon မရှိသေးပါ — ၇ ရက် ဆက်တိုက် လုပ်ရင် ရမယ်',
+    checkin_min_note: 'Coupon သုံးရန် order အနည်းဆုံး 50,000 Ks ရှိရမယ်',
+    checkin_next_reward: 'နောက် Coupon ရဖို့',
+    checkin_days: 'ရက်',
+    checkin_use_title: 'Daily Check-in Coupon များ',
+    checkin_use_hint: 'Order 50,000 Ks ပြည့်မှ သုံးလို့ရမယ်',
+    checkin_more_needed: 'Ks လိုသေးတယ်',
+    checkin_discount: 'Check-in လျှော့ဈေး',
+    checkin_invalid: 'Check-in coupon သုံးလို့ မရပါ — ထပ်စစ်ကြည့်ပါ',
+    checkin_only_msg: 'Check-in coupon ကို Checkout မှာ ရွေးသုံးပါ',
+    checkin_wd_mon: 'လာ', checkin_wd_tue: 'ဂါ', checkin_wd_wed: 'ဟူး', checkin_wd_thu: 'တေး',
+    checkin_wd_fri: 'ကြာ', checkin_wd_sat: 'နေ', checkin_wd_sun: 'နွေ',
     checkout_empty: 'ခြင်းတောင်းထဲ ပစ္စည်း မရှိသေးပါ — အရင် ပစ္စည်း ရွေးပါ',
     account_title: 'ကျွန်ုပ်၏ အကောင့်', my_orders: 'ကျွန်ုပ်၏ အော်ဒါများ',
     change_password: 'Password ပြောင်းမယ်', current_password: 'လက်ရှိ Password',
@@ -245,6 +269,30 @@ const I18N = {
     mtab_catalog: 'Catalog', mtab_coupons: 'Coupons', mtab_vip: 'VIP',
     mtab_banner: 'Banner', mtab_payments: 'Payments', mtab_applink: 'App link',
     mtab_woocommerce: 'WooCommerce', mtab_activity: 'Activity', mtab_devices: 'Devices',
+    // Daily Check-in (fix-batch-93): weekly 1,000 Ks coupon for a 7-day streak.
+    checkin_title: 'Daily Check-in',
+    checkin_row_hint: 'Get a 1,000 Ks coupon every 7 days in a row',
+    checkin_days_streak: 'days in a row',
+    checkin_done_today: 'Done today',
+    checkin_coupon_many: 'coupons',
+    checkin_subtitle: 'Check in every day to build your streak',
+    checkin_reward_line: 'Every 7 days in a row earns a 1,000 Ks coupon — it stacks with other discounts, including VIP',
+    checkin_do: 'Check in now',
+    checkin_done_btn: 'Already checked in today',
+    checkin_earned: 'Coupon earned!',
+    checkin_my_coupons: 'My coupons',
+    checkin_no_coupons: 'No coupons yet — check in 7 days in a row to earn one',
+    checkin_min_note: 'Check-in coupons need an order of at least 50,000 Ks',
+    checkin_next_reward: 'Next coupon in',
+    checkin_days: 'days',
+    checkin_use_title: 'Daily Check-in coupons',
+    checkin_use_hint: 'Usable on orders of 50,000 Ks or more',
+    checkin_more_needed: 'Ks more needed',
+    checkin_discount: 'Check-in discount',
+    checkin_invalid: 'Check-in coupon could not be applied — please try again',
+    checkin_only_msg: 'Use check-in coupons at checkout',
+    checkin_wd_mon: 'Mo', checkin_wd_tue: 'Tu', checkin_wd_wed: 'We', checkin_wd_thu: 'Th',
+    checkin_wd_fri: 'Fr', checkin_wd_sat: 'Sa', checkin_wd_sun: 'Su',
     checkout_empty: 'Your cart is empty — please add products first',
     account_title: 'My Account', my_orders: 'My Orders',
     change_password: 'Change password', current_password: 'Current password',
@@ -485,6 +533,8 @@ const state = {
   coupon: JSON.parse(localStorage.getItem('bm_coupon') || 'null'),
   vipPreview: null,
   vip: null, // own VIP status from /api/vip (fix-batch-58: header badge + Home strip)
+  checkin: null, // /api/checkin/status result (fix-batch-93: streak + coupons)
+  checkinSelected: [], // check-in coupon codes picked at checkout (fb93)
   brands: [],
   brandFilter: '',
   types: [],
@@ -720,7 +770,26 @@ function yangonInputToISO(v) {
   const d = new Date(String(v).trim() + ':00+06:30');
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
-function cartTotal() { return Math.max(0, cartSubtotal() - couponDiscount() - vipDiscount()); }
+function cartTotal() { return Math.max(0, cartSubtotal() - couponDiscount() - vipDiscount() - checkinDiscount()); }
+// Daily Check-in discount (fix-batch-93): the picked check-in coupons,
+// each a fixed amount, stacking with each other AND with the VIP discount
+// or one regular coupon. Only when the subtotal reaches 50,000 Ks; the
+// discount can never push the total below 0. The server re-checks every
+// rule at order time — this is the display math only.
+const CHECKIN_MIN_SUBTOTAL = 50000;
+function checkinSelectedCoupons() {
+  if (!state.checkin || !Array.isArray(state.checkin.coupons)) return [];
+  const byCode = new Map(state.checkin.coupons.map((c) => [c.code, c]));
+  return (state.checkinSelected || []).map((code) => byCode.get(code)).filter(Boolean);
+}
+function checkinDiscount() {
+  const sel = checkinSelectedCoupons();
+  if (!sel.length) return 0;
+  if (cartSubtotal() < CHECKIN_MIN_SUBTOTAL) return 0;
+  const room = cartSubtotal() - couponDiscount() - vipDiscount();
+  const sum = sel.reduce((a, c) => a + (Number(c.value) || 0), 0);
+  return Math.min(sum, Math.max(0, room));
+}
 // VIP discount (fix-batch-52): server-computed preview; a coupon always
 // wins over VIP, so the VIP line is 0 while a coupon is applied.
 function vipDiscount() {
@@ -781,6 +850,7 @@ function applyI18n() {
   $('#cartTitle').textContent = t('cart');
   $('#lblSubtotal').textContent = t('subtotal');
   $('#lblDiscount').textContent = t('discount');
+  $('#lblCheckinDiscount').textContent = t('checkin_discount');
   $('#lblTotal').textContent = t('total');
   $('#checkoutBtn').textContent = t('checkout');
   $('#homeMoreBtn').textContent = t('more');
@@ -804,7 +874,7 @@ function showView(name) {
   if (name === 'manage') loadManage(state.manageTab);
   if (name === 'wishlist') loadWishlist();
   if (name === 'account') renderAccount();
-  if (name === 'home') paintVipStrip();
+  if (name === 'home') { paintVipStrip(); refreshCheckinStatus(); }
   window.scrollTo({ top: 0 });
 }
 
@@ -1356,6 +1426,13 @@ function renderCart() {
   $('#cartDiscountRow').hidden = disc <= 0;
   $('#cartDiscount').textContent = '−' + fmt(disc);
   paintVipRow();
+  // fix-batch-93: check-in discount row (only when coupons are picked).
+  const chk = checkinDiscount();
+  const chkRow = $('#cartCheckinRow');
+  if (chkRow) {
+    chkRow.hidden = chk <= 0;
+    $('#cartCheckinDiscount').textContent = '−' + fmt(chk);
+  }
   refreshVipPreview();
   $('#cartTotal').textContent = fmt(cartTotal());
   $('#checkoutBtn').disabled = state.cart.length === 0;
@@ -1388,7 +1465,8 @@ async function applyCoupon() {
       state.coupon = { code: res.code || code, type: res.type, value: res.value, brands: res.brands || [], products: res.products || [] };
       saveCoupon();
       renderCart();
-    } else if (res.reason === 'not_for_customer') fail('coupon_not_for_customer');
+    } else if (res.reason === 'checkin_only') fail('checkin_only_msg');
+    else if (res.reason === 'not_for_customer') fail('coupon_not_for_customer');
     else if (res.reason === 'not_yet_valid') fail('coupon_not_yet_valid');
     else if (res.reason === 'expired') fail('coupon_expired');
     else if (res.reason === 'limit_reached') fail('coupon_limit_reached');
@@ -1473,6 +1551,14 @@ async function openCheckout() {
   if (!state.payments) {
     try { state.payments = await api('/payments'); } catch (e) { state.payments = []; }
   }
+  // fix-batch-93: check-in coupons for the checkout picker (logged in
+  // only). A failed fetch keeps whatever was cached — checkout still works.
+  if (state.user) {
+    try { state.checkin = await api('/checkin/status'); } catch (e) { /* keep cached */ }
+    const valid = new Set(((state.checkin && state.checkin.coupons) || []).map((c) => c.code));
+    state.checkinSelected = (state.checkinSelected || []).filter((code) => valid.has(code));
+  } else { state.checkin = null; state.checkinSelected = []; }
+  const checkinCardHtml = checkinSelectHtml();
   // Restore what the customer already filled — the form survives leaving
   // the checkout page and coming back (Home, Cart, anywhere).
   const last = lastCustomer();
@@ -1507,13 +1593,8 @@ async function openCheckout() {
     '<div id="shotPreview" class="shot-preview"></div>' +
     '</div></div></div>' +
 
-    '<div class="checkout-card"><h3>' + esc(t('total')) + '</h3>' +
-    '<div class="order-summary-line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(cartSubtotal()) + '</span></div>' +
-    (couponDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('discount')) + ' (' + esc(state.coupon.code) + ')</span><span>−' + fmt(couponDiscount()) + '</span></div>' : '') +
-    (vipDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('vip_discount')) + (state.vipPreview && state.vipPreview.pct ? ' ' + state.vipPreview.pct + '%' : '') + '</span><span>−' + fmt(vipDiscount()) + '</span></div>' : '') +
-    '<div class="order-summary-line grand"><span>' + esc(t('total')) + '</span><span>' + fmt(cartTotal()) + '</span></div>' +
-    '<div class="delivery-line" id="coDeliveryLine">' + esc(t(DELIVERY[state.co.delivery].noteKey)) + '</div>' +
-    '</div>' +
+    (checkinCardHtml ? '<div class="checkout-card" id="coCheckinCard">' + checkinCardHtml + '</div>' : '') +
+    '<div id="coTotals">' + checkoutTotalsHtml() + '</div>' +
 
     '<div id="coError" class="error-text" hidden></div>' +
     '<div id="coHint" class="hint" hidden></div>' +
@@ -1625,6 +1706,16 @@ function wireCheckout() {
     $('#shotPreview').innerHTML = '<img src="' + esc(dataUrl) + '" alt="screenshot">';
     updatePlaceButton();
   });
+  // fix-batch-93: check-in coupon checkboxes — picking one re-renders the
+  // totals (and the cart drawer) but never rebuilds the form inputs.
+  $$('[data-checkin-code]').forEach((cb) => cb.addEventListener('change', () => {
+    const code = cb.dataset.checkinCode;
+    state.checkinSelected = state.checkinSelected || [];
+    if (cb.checked && !state.checkinSelected.includes(code)) state.checkinSelected.push(code);
+    if (!cb.checked) state.checkinSelected = state.checkinSelected.filter((c) => c !== code);
+    refreshCheckoutTotals();
+    renderCart();
+  }));
   $('#placeOrderBtn').addEventListener('click', placeOrder);
 }
 function updatePlaceButton() {
@@ -1686,6 +1777,9 @@ async function placeOrder() {
     payload.payment.screenshot_data = state.co.screenshot;
   }
   if (state.coupon) payload.coupon_code = state.coupon.code;
+  // fix-batch-93: picked check-in coupons ride along — the server
+  // re-validates each one (owner, validity, one-time use, 50,000 minimum).
+  if (state.checkinSelected && state.checkinSelected.length) payload.checkin_codes = state.checkinSelected.slice();
   try {
     const res = await api('/orders', { method: 'POST', body: JSON.stringify(payload) });
     const order = res.order || res;
@@ -1697,6 +1791,10 @@ async function placeOrder() {
     const payMethod = state.co.payment;
     const delMethod = state.co.delivery;
     state.cart = []; state.coupon = null;
+    // fix-batch-93: the used check-in coupons are spent — clear the picks
+    // and refresh the Home row + coupon balance.
+    state.checkinSelected = [];
+    refreshCheckinStatus();
     // Fresh checkout next time — the saved form is cleared only after a
     // successful order, never when the customer just navigates away.
     state.co = { delivery: 'yangon_inner', payment: 'cod', account: null, screenshot: null };
@@ -1734,6 +1832,8 @@ async function placeOrder() {
       err.textContent = t('invalid_note');
     } else if (e.data && (e.data.error === 'insufficient_stock' || e.data.error === 'out_of_stock')) {
       err.textContent = t('insufficient_stock');
+    } else if (e.data && (e.data.error === 'invalid_checkin_coupon' || e.data.error === 'checkin_min_order')) {
+      err.textContent = t('checkin_invalid');
     } else if (e.data && e.data.error) {
       err.textContent = e.data.error;
     } else {
@@ -1795,6 +1895,7 @@ async function submitAuth() {
     closeAuth();
     refreshAuthUI();
     refreshVipStatus();
+    refreshCheckinStatus();
     registerPushToken();
     loadNotifications();
     startNotifPolling();
@@ -1946,6 +2047,8 @@ function logout() {
   state.token = null;
   state.user = null;
   state.vip = null;
+  state.checkin = null;
+  state.checkinSelected = [];
   localStorage.removeItem('bm_token');
   state.manageLoaded = {};
   stopNotifPolling();
@@ -1957,6 +2060,7 @@ function logout() {
 function refreshAuthUI() {
   paintVipBadge();
   paintVipStrip();
+  paintCheckinRow();
   const isMgr = !!(state.user && (state.user.is_manager || state.user.is_sale_staff));
   $('#navManage').hidden = !isMgr;
   if (!isMgr && !$('#view-manage').hidden) showView('home');
@@ -1989,6 +2093,161 @@ async function refreshVipStatus() {
   paintVipBadge();
   paintVipStrip();
 }
+
+/* ---------------- daily check-in (fix-batch-93) ---------------- */
+// Home shows only a compact entry row (gift icon + streak + coupon
+// balance); tapping it opens the full panel (calendar, progress, check-in
+// button, coupon list). Guests never see the row. All data comes from
+// /api/checkin/status — the server owns streaks, rewards and validity.
+function paintCheckinRow() {
+  const row = $('#checkinRow');
+  if (!row) return;
+  const s = state.checkin;
+  if (!state.user || !s) { row.hidden = true; return; }
+  const n = (s.coupons || []).length;
+  const status = s.today_done ? t('checkin_done_today') : (s.streak + '/7 ' + t('checkin_days_streak'));
+  const count = n === 1 ? '1 ' + t('coupon').toLowerCase() : n + ' ' + t('checkin_coupon_many');
+  row.innerHTML = '<span class="ci-ico">🎁</span>' +
+    '<span class="ci-main"><span class="ci-title">' + esc(t('checkin_title')) + '</span><br>' +
+    '<span class="ci-sub">' + esc(t('checkin_row_hint')) + '</span></span>' +
+    '<span class="ci-right">' + esc(status) + '<small>' + esc(count) + '</small></span>' +
+    '<span>›</span>';
+  row.hidden = false;
+}
+async function refreshCheckinStatus() {
+  if (!state.user) { state.checkin = null; state.checkinSelected = []; paintCheckinRow(); return; }
+  try { state.checkin = await api('/checkin/status'); } catch (e) { state.checkin = null; }
+  // Drop picked coupons that are no longer valid (used / expired since).
+  if (state.checkin) {
+    const valid = new Set((state.checkin.coupons || []).map((c) => c.code));
+    state.checkinSelected = (state.checkinSelected || []).filter((code) => valid.has(code));
+  } else state.checkinSelected = [];
+  paintCheckinRow();
+}
+async function openCheckin() {
+  if (!state.user) { openAuth(); return; }
+  openOverlay('#checkinOverlay', '#checkinModal');
+  await renderCheckinPanel();
+}
+function checkinMonthName(monthStr) {
+  const parts = String(monthStr || '').split('-').map(Number);
+  if (!parts[0] || !parts[1]) return '';
+  try {
+    return new Date(Date.UTC(parts[0], parts[1] - 1, 1)).toLocaleString(lang === 'my' ? 'my' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'Asia/Yangon' });
+  } catch (e) { return monthStr; }
+}
+function checkinCalendarHtml(s) {
+  const parts = String(s.month || '').split('-').map(Number);
+  const daysInMonth = new Date(Date.UTC(parts[0], parts[1], 0)).getUTCDate();
+  // Monday first, like a wall calendar.
+  const firstDow = (new Date(Date.UTC(parts[0], parts[1] - 1, 1)).getUTCDay() + 6) % 7;
+  const checked = new Set(s.checked || []);
+  const todayDay = (s.today && s.today.slice(0, 7) === s.month) ? Number(s.today.slice(8, 10)) : 0;
+  const wds = ['checkin_wd_mon', 'checkin_wd_tue', 'checkin_wd_wed', 'checkin_wd_thu', 'checkin_wd_fri', 'checkin_wd_sat', 'checkin_wd_sun'];
+  let h = '<div class="checkin-cal">';
+  wds.forEach((k) => { h += '<div class="ci-wd">' + esc(t(k)) + '</div>'; });
+  for (let i = 0; i < firstDow; i++) h += '<div class="ci-day blank"></div>';
+  for (let d = 1; d <= daysInMonth; d++) {
+    const ds = s.month + '-' + String(d).padStart(2, '0');
+    const cls = ['ci-day'];
+    if (checked.has(ds)) cls.push('done');
+    if (d === todayDay) cls.push('today');
+    if (todayDay > 0 && d > todayDay) cls.push('future');
+    h += '<div class="' + cls.join(' ') + '">' + (checked.has(ds) ? '✓' : d) + '</div>';
+  }
+  return h + '</div>';
+}
+async function renderCheckinPanel() {
+  const body = $('#checkinBody');
+  if (!body) return;
+  body.innerHTML = '<div class="loading">' + esc(t('loading')) + '</div>';
+  try { state.checkin = await api('/checkin/status'); } catch (e) {
+    body.innerHTML = '<div class="error-box">' + esc(t('error_load')) + '</div>';
+    return;
+  }
+  paintCheckinRow();
+  const s = state.checkin;
+  const prog = s.streak % 7; // 0..6 — 0 right after a reward (new cycle)
+  let dots = '';
+  for (let i = 0; i < 7; i++) dots += '<span class="dot' + (i < prog ? ' on' : '') + '"></span>';
+  const coupons = s.coupons || [];
+  const couponList = coupons.length
+    ? coupons.map((c) => '<div class="pay-account"><div class="pa-info"><div class="pa-method">' + esc(c.code) + '</div>' +
+      '<div class="pa-name">' + fmt(c.value) + '</div>' +
+      '<div class="pa-name" style="font-size:12px;color:var(--muted)">' + esc(fmtDate(c.valid_until)) + ' ' + esc(t('coupon_until')) + '</div></div></div>').join('')
+    : '<div class="empty">' + esc(t('checkin_no_coupons')) + '</div>';
+  body.innerHTML =
+    '<div style="text-align:center;margin-bottom:6px"><div style="font-size:26px">🎁</div>' +
+    '<div style="font-weight:800;font-size:17px">' + esc(t('checkin_title')) + '</div>' +
+    '<div class="meta-line">' + esc(t('checkin_subtitle')) + '</div></div>' +
+    '<div class="order-summary-line"><span>' + esc(s.streak + ' ' + t('checkin_days_streak')) + '</span><span>' + esc(prog + '/7') + '</span></div>' +
+    '<div class="checkin-dots">' + dots + '</div>' +
+    '<div class="meta-line">' + esc(t('checkin_reward_line')) + '</div>' +
+    '<div class="meta-line">' + esc(t('checkin_next_reward')) + ': ' + esc(s.next_reward_in + ' ' + t('checkin_days')) + '</div>' +
+    '<h3 style="margin:12px 0 4px">' + esc(checkinMonthName(s.month)) + '</h3>' +
+    checkinCalendarHtml(s) +
+    '<div style="margin-top:14px"><button id="checkinDoBtn" class="btn btn-primary btn-block" type="button"' + (s.today_done ? ' disabled' : '') + '>' + esc(s.today_done ? t('checkin_done_btn') : t('checkin_do')) + '</button></div>' +
+    '<div id="checkinMsg" class="meta-line" style="text-align:center;margin-top:8px"></div>' +
+    '<hr><h3 style="margin-bottom:8px">' + esc(t('checkin_my_coupons')) + '</h3>' +
+    couponList +
+    '<div class="meta-line" style="margin-top:8px">' + esc(t('checkin_min_note')) + '</div>';
+  const btn = $('#checkinDoBtn');
+  if (btn && !s.today_done) btn.addEventListener('click', doCheckin);
+}
+async function doCheckin() {
+  const btn = $('#checkinDoBtn');
+  const msg = $('#checkinMsg');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/checkin', { method: 'POST', body: JSON.stringify({}) });
+    state.checkin = res;
+    paintCheckinRow();
+    if (msg) {
+      msg.textContent = res.coupon_issued
+        ? t('checkin_earned') + ' ' + res.coupon_issued.code + ' — ' + fmt(res.coupon_issued.value)
+        : t('checkin_done_today');
+      msg.style.color = 'var(--green)';
+    }
+    // Re-render after a beat so the calendar + streak + coupon list update.
+    setTimeout(() => { renderCheckinPanel(); }, 900);
+  } catch (e) {
+    if (msg) { msg.textContent = t('error_load'); msg.style.color = '#B3261E'; }
+    if (btn) btn.disabled = false;
+  }
+}
+// Checkout checkbox list (fix-batch-93): the customer picks any number of
+// their valid check-in coupons. Disabled below the 50,000 Ks minimum.
+function checkinSelectHtml() {
+  const s = state.checkin;
+  if (!s || !Array.isArray(s.coupons) || !s.coupons.length) return '';
+  const ok = cartSubtotal() >= CHECKIN_MIN_SUBTOTAL;
+  const rows = s.coupons.map((c) => {
+    const sel = (state.checkinSelected || []).includes(c.code);
+    return '<label class="checkin-pick"><input type="checkbox" data-checkin-code="' + esc(c.code) + '"' + (sel ? ' checked' : '') + (ok ? '' : ' disabled') + '>' +
+      '<span><strong>' + esc(c.code) + '</strong> — ' + fmt(c.value) + '<br>' +
+      '<span class="muted">' + esc(fmtDate(c.valid_until)) + ' ' + esc(t('coupon_until')) + '</span></span></label>';
+  }).join('');
+  const hint = ok ? esc(t('checkin_use_hint'))
+    : esc(fmt(CHECKIN_MIN_SUBTOTAL - cartSubtotal())) + ' ' + esc(t('checkin_more_needed'));
+  return '<h3>' + esc(t('checkin_use_title')) + '</h3>' + rows + '<div class="meta-line">' + hint + '</div>';
+}
+// Checkout totals card, extracted so a check-in pick re-renders only the
+// totals (the form inputs must never be rebuilt under the customer's
+// fingers). The delivery line keeps its id so wireCheckout still finds it.
+function checkoutTotalsHtml() {
+  return '<div class="checkout-card"><h3>' + esc(t('total')) + '</h3>' +
+    '<div class="order-summary-line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(cartSubtotal()) + '</span></div>' +
+    (couponDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('discount')) + ' (' + esc(state.coupon.code) + ')</span><span>−' + fmt(couponDiscount()) + '</span></div>' : '') +
+    (vipDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('vip_discount')) + (state.vipPreview && state.vipPreview.pct ? ' ' + state.vipPreview.pct + '%' : '') + '</span><span>−' + fmt(vipDiscount()) + '</span></div>' : '') +
+    (checkinDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('checkin_discount')) + '</span><span>−' + fmt(checkinDiscount()) + '</span></div>' : '') +
+    '<div class="order-summary-line grand"><span>' + esc(t('total')) + '</span><span>' + fmt(cartTotal()) + '</span></div>' +
+    '<div class="delivery-line" id="coDeliveryLine">' + esc(t(DELIVERY[state.co.delivery].noteKey)) + '</div>' +
+    '</div>';
+}
+function refreshCheckoutTotals() {
+  const el = $('#coTotals');
+  if (el) el.innerHTML = checkoutTotalsHtml();
+}
 async function restoreSession() {
   if (!state.token) return;
   try {
@@ -2001,6 +2260,7 @@ async function restoreSession() {
   }
   refreshAuthUI();
   refreshVipStatus();
+  refreshCheckinStatus();
 }
 
 /* ---------------- account ---------------- */
@@ -2365,6 +2625,7 @@ async function openOrderDetail(id) {
       '<div class="line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(o.subtotal) + '</span></div>' +
       ((o.vip_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('vip_discount')) + (o.vip_pct ? ' ' + o.vip_pct + '%' : '') + '</span><span>−' + fmt(o.vip_discount) + '</span></div>' : '') +
       (o.discount ? '<div class="line"><span>' + esc(t('discount')) + '</span><span>−' + fmt(o.discount) + '</span></div>' : '') +
+      ((o.checkin_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('checkin_discount')) + '</span><span>−' + fmt(o.checkin_discount) + '</span></div>' : '') +
       '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(o.total) + '</strong></div>' +
       '<div class="delivery-line">' + esc(o.delivery_note || (o.delivery_fee != null && o.delivery_fee > 0 ? t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery') : '')) + '</div>' +
       // fix-batch-87 (2): the transfer screenshot — uploaded at checkout,
@@ -2961,6 +3222,7 @@ async function openAdminOrder(id) {
       '<div class="line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(o.subtotal) + '</span></div>' +
       ((o.vip_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('vip_discount')) + (o.vip_pct ? ' ' + o.vip_pct + '%' : '') + '</span><span>−' + fmt(o.vip_discount) + '</span></div>' : '') +
       (o.discount ? '<div class="line"><span>' + esc(t('discount')) + '</span><span>−' + fmt(o.discount) + '</span></div>' : '') +
+      ((o.checkin_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('checkin_discount')) + '</span><span>−' + fmt(o.checkin_discount) + '</span></div>' : '') +
       '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(o.total) + '</strong></div>' +
       '<div class="delivery-line">' + esc(o.delivery_note || (o.delivery_fee != null && o.delivery_fee > 0 ? t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery') : '')) + '</div>' +
       shotSection +
@@ -3309,6 +3571,7 @@ function voucherPrintHTML(o, vipScan, showVipScan, printedBy) {
   lines.push(row(t('subtotal'), fmt(o.subtotal)));
   if (o.vip_discount) lines.push(row(t('vip_discount') + (o.vip_pct ? ' ' + o.vip_pct + '%' : ''), '−' + fmt(o.vip_discount)));
   if (o.discount) lines.push(row(t('discount'), '−' + fmt(o.discount)));
+  if (o.checkin_discount) lines.push(row(t('checkin_discount'), '−' + fmt(o.checkin_discount)));
   lines.push('<div class="vp-row vp-total"><span>' + esc(t('total')) + '</span><span>' + esc(fmt(o.total)) + '</span></div>');
   if (o.delivery_fee != null && o.delivery_fee > 0) lines.push('<div class="vp-center">' + esc(t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery')) + '</div>');
   if (o.note) lines.push('<div class="vp-note"><strong>' + esc(t('order_note')) + ':</strong> ' + esc(o.note) + '</div>');
@@ -5090,7 +5353,7 @@ function wire() {
     else if (!$('#view-account').hidden) renderAccount();
     else if (!$('#view-manage').hidden) loadManage(state.manageTab);
     else if (!$('#view-checkout').hidden) { const y = window.scrollY; openCheckout().then(() => window.scrollTo(0, y)); }
-    else paintVipStrip();
+    else { paintVipStrip(); paintCheckinRow(); }
   });
   $('#cartClose').addEventListener('click', closeCart);
   $('#cartOverlay').addEventListener('click', (ev) => { if (ev.target === $('#cartOverlay')) closeCart(); });
@@ -5101,6 +5364,10 @@ function wire() {
   // VIP welcome strip (fix-batch-58): tapping it opens My Account, where
   // the VIP card (with the member code) lives.
   $('#vipStrip').addEventListener('click', () => showView('account'));
+  // Daily Check-in row (fix-batch-93): tapping it opens the panel.
+  $('#checkinRow').addEventListener('click', openCheckin);
+  $('#checkinClose').addEventListener('click', () => closeOverlay('#checkinOverlay', '#checkinModal'));
+  $('#checkinOverlay').addEventListener('click', (ev) => { if (ev.target === $('#checkinOverlay')) closeOverlay('#checkinOverlay', '#checkinModal'); });
   $('#notifBell').addEventListener('click', openNotifications);
   $('#notifClose').addEventListener('click', () => closeOverlay('#notifOverlay', '#notifModal'));
   // Foreground push banner (fix-batch-31): tap → that order (or the

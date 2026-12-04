@@ -597,6 +597,29 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .vip-badge{display:inline-flex;align-items:center;gap:2px;background:linear-gradient(90deg,#f7c948,#e9a319);color:#fff;font-size:11px;font-weight:800;border-radius:999px;padding:3px 8px;vertical-align:1px;white-space:nowrap}
 .vip-strip{display:flex;align-items:center;gap:8px;width:100%;background:linear-gradient(90deg,#f9d976,#f39c12);color:#5a3d00;border:none;border-radius:12px;padding:11px 14px;font-family:inherit;font-size:13px;line-height:1.45;text-align:left;cursor:pointer;margin:0 0 12px}
 .vip-strip[hidden]{display:none}
+/* Daily Check-in (fix-batch-93): compact Home entry row in the VIP-card
+   pink-to-purple gradient; the panel calendar + progress dots below. */
+.checkin-row{display:flex;align-items:center;gap:10px;width:100%;background:var(--grad);color:#fff;border:none;border-radius:12px;padding:11px 14px;font-family:inherit;font-size:13px;line-height:1.45;text-align:left;cursor:pointer;margin:0 0 12px}
+.checkin-row[hidden]{display:none}
+.checkin-row .ci-ico{font-size:20px;line-height:1}
+.checkin-row .ci-main{flex:1;min-width:0}
+.checkin-row .ci-title{font-weight:800;font-size:14px}
+.checkin-row .ci-sub{opacity:.93;font-size:12px}
+.checkin-row .ci-right{text-align:right;font-weight:800;white-space:nowrap;font-size:13px}
+.checkin-row .ci-right small{display:block;font-weight:600;opacity:.93;font-size:12px}
+.checkin-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:10px 0}
+.checkin-cal .ci-wd{text-align:center;font-size:11px;font-weight:700;color:var(--muted);padding:4px 0}
+.checkin-cal .ci-day{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:13px;border-radius:8px;background:#fff;border:1px solid var(--line)}
+.checkin-cal .ci-day.done{background:var(--grad);color:#fff;border-color:transparent;font-weight:800}
+.checkin-cal .ci-day.today{border-color:var(--pink);border-width:2px;font-weight:800}
+.checkin-cal .ci-day.future{opacity:.45}
+.checkin-cal .ci-day.blank{background:transparent;border-color:transparent}
+.checkin-dots{display:flex;gap:6px;margin:8px 0}
+.checkin-dots .dot{flex:1;height:8px;border-radius:99px;background:var(--lav2)}
+.checkin-dots .dot.on{background:var(--grad)}
+.checkin-pick{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+.checkin-pick input{margin-top:3px;width:18px;height:18px;accent-color:var(--pink);flex:none}
+.checkin-pick .muted{color:var(--muted);font-size:12px}
 /* Barcode scanner modal (fix-batch-51): full-screen overlay; the library
    injects its own video element into #scanReader.
    fix-batch-79 item 8: the stylesheet z-index (70) is only the base — it

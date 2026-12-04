@@ -1119,9 +1119,17 @@ async function couponUsageStats(code, excludeOrderId) {
   let count = 0;
   let totalDiscount = 0;
   for (const o of orders || []) {
-    if (o && o.coupon_code === code && o.status !== 'cancelled' && o.id !== excludeOrderId) {
+    if (!o || o.status === 'cancelled' || o.id === excludeOrderId) continue;
+    if (o.coupon_code === code) {
       count += 1;
       totalDiscount += Number(o.discount) || 0;
+    } else if (Array.isArray(o.checkin_codes) && o.checkin_codes.includes(code)) {
+      // fix-batch-93: a check-in coupon is recorded in checkin_codes (an
+      // order can use several), not in coupon_code — count it here so the
+      // one-time use (usage_limit 1) is enforced everywhere.
+      count += 1;
+      const use = Array.isArray(o.checkin_uses) ? o.checkin_uses.find((u) => u && u.code === code) : null;
+      totalDiscount += use ? Number(use.discount) || 0 : 0;
     }
   }
   return { count, totalDiscount };
@@ -1177,6 +1185,159 @@ const ADMIN_COUPON_ERRORS = {
   limit_reached: 'coupon_limit_reached',
   not_new_customer: 'coupon_not_new_customer',
 };
+
+// ---------- Daily Check-in (fix-batch-93) ----------
+// Rules (Pyae, 2026-12-01): Home shows only a compact entry row; a full
+// 7-day streak earns ONE 1,000 Ks coupon (no daily rewards); a missed day
+// resets the streak to 1 on the next check-in; the streak keeps counting
+// after a reward (a coupon every time it reaches a multiple of 7: day 7,
+// 14, 21...). Coupons are valid 1 month, stack with each other AND with
+// the VIP discount or one regular % coupon (never two % discounts), and
+// need an order subtotal of at least 50,000 Ks. Logged-in customers only.
+// A "day" is a Yangon calendar date (Asia/Yangon) — Render runs UTC, so
+// every date here is computed with YANGON_OFFSET_MS, never server-local.
+const CHECKIN_REWARD_DAYS = 7;
+const CHECKIN_REWARD_VALUE = 1000;
+const CHECKIN_MIN_SUBTOTAL = 50000;
+const CHECKIN_COUPON_PREFIX = 'CHK-';
+function yangonDateStr(nowMs) {
+  const d = new Date((nowMs || Date.now()) + YANGON_OFFSET_MS);
+  return d.toISOString().slice(0, 10);
+}
+function addDaysToDateStr(dateStr, days) {
+  const [y, m, dd] = String(dateStr).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, dd) + days * 86400000).toISOString().slice(0, 10);
+}
+// Consecutive checked-in days ending at dateStr (0 when that day is not
+// checked in). The streak is always computed from the dates — never
+// stored — so a missed day can never leave a stale streak behind.
+function streakEndingAt(datesSet, dateStr) {
+  let n = 0;
+  let cur = dateStr;
+  while (datesSet.has(cur)) { n++; cur = addDaysToDateStr(cur, -1); }
+  return n;
+}
+// Streak shown to the customer: the run ending today, or — when today is
+// not done yet — the run ending yesterday (still alive until tonight). A
+// run that ended 2+ days ago is already broken, so the streak is 0 and
+// the next check-in starts again at 1.
+function checkinStatusFor(dates, nowMs) {
+  const today = yangonDateStr(nowMs);
+  const yesterday = addDaysToDateStr(today, -1);
+  const set = new Set(dates || []);
+  const todayDone = set.has(today);
+  const streak = todayDone ? streakEndingAt(set, today) : streakEndingAt(set, yesterday);
+  return {
+    today,
+    today_done: todayDone,
+    streak,
+    // Days until the next reward: 7 when the streak is 0 or a fresh
+    // multiple of 7 (a coupon was just earned), 1 when one day is left.
+    next_reward_in: CHECKIN_REWARD_DAYS - (streak % CHECKIN_REWARD_DAYS),
+    month: today.slice(0, 7),
+  };
+}
+// The customer's currently usable check-in coupons (valid window + one-time
+// use still unused). Only ever shown to the coupon's own customer.
+async function checkinUsableCoupons(phone) {
+  const all = await store.listCoupons();
+  const out = [];
+  for (const c of all) {
+    if (!c || c.checkin !== true) continue;
+    if (!couponCustomerEligible(c, phone)) continue;
+    if (!(await couponIsUsableAsync(c))) continue;
+    out.push({ code: c.code, value: c.value, valid_until: c.valid_until || null });
+  }
+  out.sort((a, b) => new Date(a.valid_until || 0) - new Date(b.valid_until || 0));
+  return out;
+}
+async function checkinStatusResponse(phone, dates, nowMs) {
+  const st = checkinStatusFor(dates, nowMs);
+  return {
+    ...st,
+    coupons: await checkinUsableCoupons(phone),
+    checked: (dates || []).filter((d) => d.slice(0, 7) === st.month),
+    total_checkins: (dates || []).length,
+  };
+}
+// Unique reward code: CHK- + 6 unambiguous letters/digits (no 0/O/1/I).
+function newCheckinCouponCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = CHECKIN_COUPON_PREFIX;
+  for (let i = 0; i < 6; i++) code += chars[crypto.randomInt(chars.length)];
+  return code;
+}
+async function issueCheckinCoupon(phone, nowMs) {
+  let code = null;
+  for (let i = 0; i < 5; i++) {
+    const c = newCheckinCouponCode();
+    if (!(await store.getCoupon(c))) { code = c; break; }
+  }
+  if (!code) throw new Error('checkin_code_collision');
+  const now = new Date(nowMs || Date.now());
+  const coupon = {
+    code,
+    type: 'fixed',
+    value: CHECKIN_REWARD_VALUE,
+    active: true,
+    customers: [normalizePhone(phone)],
+    // One-time use: usage_limit 1 + couponUsageStats counting
+    // checkin_codes makes a used coupon unusable everywhere.
+    usage_limit: 1,
+    valid_from: now.toISOString(),
+    valid_until: addMonthsISO(now.toISOString(), 1),
+    checkin: true,
+  };
+  await store.saveCoupon(coupon);
+  return coupon;
+}
+// One check-in per phone at a time (a double-tap on a slow connection
+// must never issue two rewards for the same day). Single-instance lock:
+// the store write is the serialising point, and the dates list is the
+// idempotency key — a second call the same day finds today already there.
+const checkinLocks = new Map();
+async function withCheckinLock(phone, fn) {
+  const prev = checkinLocks.get(phone) || Promise.resolve();
+  let release;
+  const cur = new Promise((r) => { release = r; });
+  checkinLocks.set(phone, prev.then(() => cur));
+  await prev;
+  try { return await fn(); } finally { release(); }
+}
+app.get('/api/checkin/status', authMiddleware, async (req, res, next) => {
+  try {
+    const phone = normalizePhone(req.user.phone);
+    const rec = await store.getCheckins(phone);
+    const dates = (rec && Array.isArray(rec.dates) ? rec.dates : []);
+    return res.json(await checkinStatusResponse(phone, dates, Date.now()));
+  } catch (err) { return next(err); }
+});
+app.post('/api/checkin', authMiddleware, async (req, res, next) => {
+  try {
+    const phone = normalizePhone(req.user.phone);
+    const result = await withCheckinLock(phone, async () => {
+      const nowMs = Date.now();
+      const today = yangonDateStr(nowMs);
+      const rec = await store.getCheckins(phone);
+      const dates = (rec && Array.isArray(rec.dates) ? rec.dates.slice() : []);
+      if (dates.includes(today)) {
+        // Already checked in today — same result, no duplicate coupon.
+        return { ...(await checkinStatusResponse(phone, dates, nowMs)), already_done: true, coupon_issued: null };
+      }
+      dates.push(today);
+      dates.sort();
+      const st = checkinStatusFor(dates, nowMs);
+      let issued = null;
+      if (st.streak > 0 && st.streak % CHECKIN_REWARD_DAYS === 0) {
+        const c = await issueCheckinCoupon(phone, nowMs);
+        issued = { code: c.code, value: c.value, valid_until: c.valid_until };
+      }
+      await store.saveCheckins({ phone, dates });
+      return { ...(await checkinStatusResponse(phone, dates, nowMs)), already_done: false, coupon_issued: issued };
+    });
+    return res.json(result);
+  } catch (err) { return next(err); }
+});
 // Attach resolved product names to coupons (for display only).
 async function withCouponProductNames(list) {
   for (const c of list || []) {
@@ -1296,6 +1457,13 @@ app.get('/api/coupons', async (req, res, next) => {
     const list = [];
     for (const c of all) {
       if (!(await couponIsUsableAsync(c))) continue;
+      // fix-batch-93: a customer-scoped coupon (incl. check-in rewards)
+      // is visible ONLY to its own customer — otherwise anyone could see
+      // (and try) someone else's code. Without a phone, scoped coupons
+      // stay hidden; validate still enforces scope at apply time.
+      if (Array.isArray(c.customers) && c.customers.length) {
+        if (!phone || !c.customers.includes(normalizePhone(phone))) continue;
+      }
       if (c.new_customer_only && phone && !(await isNewCustomer(phone))) continue;
       list.push({
         code: c.code, type: c.type || 'percent', value: c.value,
@@ -1318,6 +1486,11 @@ app.post('/api/coupons/validate', async (req, res, next) => {
   try {
     const { code, items, phone } = req.body || {};
     const coupon = await store.getCoupon(code);
+    // fix-batch-93: a check-in reward is never a "regular" coupon — it is
+    // picked as a checkbox at checkout, where it stacks. Typing its code
+    // in the cart coupon box must not swallow it as the single coupon
+    // (which would also block the VIP discount).
+    if (coupon && coupon.checkin === true) return res.json({ valid: false, reason: 'checkin_only' });
     const reason = await couponRefusalReason(coupon, phone);
     if (reason) return res.json({ valid: false, reason });
     // Per-product qty caps (fix-batch-49): the discount only covers the
@@ -1771,10 +1944,47 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
       vipBirthdayMonth = vipBirthdayBonus ? vipBirthdayMonthKey() : null;
     }
 
+    // Daily Check-in coupons (fix-batch-93): fixed 1,000 Ks each, stacking
+    // with each other AND with the VIP discount or one regular coupon —
+    // never two % discounts (the VIP/coupon XOR above already enforces
+    // that). One-time use (usage_limit 1 + couponUsageStats counting
+    // checkin_codes), scoped to the earning customer, valid 1 month, and
+    // only on orders of at least 50,000 Ks subtotal. Logged-in customers
+    // only: the order phone must be the account's own phone, so a guest
+    // can never spend someone else's reward.
+    let checkinDiscount = 0;
+    let checkinCodes = [];
+    let checkinUses = [];
+    const rawCheckin = Array.isArray(body.checkin_codes) ? body.checkin_codes : [];
+    if (rawCheckin.length) {
+      if (!req.user || normalizePhone(req.user.phone) !== custPhone) {
+        return res.status(400).json({ error: 'invalid_checkin_coupon' });
+      }
+      if (subtotal < CHECKIN_MIN_SUBTOTAL) {
+        return res.status(400).json({ error: 'checkin_min_order' });
+      }
+      const seen = new Set();
+      for (const raw of rawCheckin) {
+        const code = String(raw || '').toUpperCase().trim();
+        if (!code || seen.has(code)) continue;
+        seen.add(code);
+        const cc = await store.getCoupon(code);
+        if (!cc || cc.checkin !== true) return res.status(400).json({ error: 'invalid_checkin_coupon' });
+        if (await couponRefusalReason(cc, custPhone)) return res.status(400).json({ error: 'invalid_checkin_coupon' });
+        const room = subtotal - discount - vipDiscount - checkinDiscount;
+        const d = Math.min(Number(cc.value) || 0, Math.max(0, room));
+        if (d <= 0) return res.status(400).json({ error: 'invalid_checkin_coupon' });
+        checkinDiscount += d;
+        checkinCodes.push(cc.code);
+        checkinUses.push({ code: cc.code, discount: d });
+      }
+      if (!checkinCodes.length) return res.status(400).json({ error: 'invalid_checkin_coupon' });
+    }
+
     const deliveryFee = DELIVERY_FEES[deliveryMethod];
     // Delivery fee is NEVER added to the total — customer pays the courier
     // on delivery (or picks up in store).
-    const total = subtotal - discount - vipDiscount;
+    const total = Math.max(0, subtotal - discount - vipDiscount - checkinDiscount);
 
     // Order id: BM-YYYYMMDD-NNNN (fix-batch-89: sequential per-day).
     const now = new Date();
@@ -1812,6 +2022,9 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
       delivery: { method: deliveryMethod, fee: deliveryFee, note: deliveryNote(deliveryMethod, deliveryFee) },
       payment: { method: paymentMethod, account: payment.account || null },
       coupon_code: coupon ? coupon.code : null,
+      checkin_codes: checkinCodes,
+      checkin_uses: checkinUses,
+      checkin_discount: checkinDiscount,
       note: cleanNote,
       pos_voucher: null,
       screenshot_path: screenshotPath,
@@ -2654,7 +2867,10 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
     order.discount = discount;
     order.vip_discount = vipDiscount;
     order.vip_pct = vipPct;
-    order.total = subtotal - discount - vipDiscount;
+    // fix-batch-93: keep the check-in discount — it was earned at order
+    // time and stays, even when items change. Clamped so the total can
+    // never go below 0 if the new subtotal shrank under it.
+    order.total = Math.max(0, subtotal - discount - vipDiscount - (order.checkin_discount || 0));
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
     // Change summary for the activity log.
@@ -2704,13 +2920,17 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
       order.vip_pct = v.pct;
       order.vip_birthday_bonus = !!v.birthday_bonus;
       order.vip_birthday_month = v.birthday_bonus ? vipBirthdayMonthKey() : null;
-      order.total = order.subtotal - order.vip_discount;
+      // fix-batch-93: keep the check-in discount (see item edit above).
+      order.total = Math.max(0, order.subtotal - order.vip_discount - (order.checkin_discount || 0));
       order.updated_at = new Date().toISOString();
       await store.saveOrder(order);
       await logActivity(req, 'order_coupon', 'order', order.id, `coupon removed — total: ${oldTotal} → ${order.total} Ks`);
       return res.json({ order: adminOrderShape(order), old_total: oldTotal, new_total: order.total });
     }
     const coupon = await store.getCoupon(code);
+    // fix-batch-93: a check-in reward is never applied as a regular
+    // coupon — it only stacks from the customer's own checkout.
+    if (coupon && coupon.checkin === true) return res.status(400).json({ error: 'invalid_coupon' });
     const custPhone = order.customer && order.customer.phone ? normalizePhone(order.customer.phone) : '';
     const reason = await couponRefusalReason(coupon, custPhone, order.id);
     if (reason) return res.status(400).json({ error: ADMIN_COUPON_ERRORS[reason] || 'invalid_coupon' });
@@ -2728,7 +2948,8 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
     order.vip_pct = 0;
     order.vip_birthday_bonus = false;
     order.vip_birthday_month = null;
-    order.total = order.subtotal - discount;
+    // fix-batch-93: keep the check-in discount (see item edit above).
+    order.total = Math.max(0, order.subtotal - discount - (order.checkin_discount || 0));
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
     await logActivity(req, 'order_coupon', 'order', order.id, `coupon ${coupon.code} applied — discount ${discount} Ks, total: ${oldTotal} → ${order.total} Ks`);
@@ -3709,7 +3930,10 @@ app.delete('/api/manage/products/:id/image', authMiddleware, managerMiddleware, 
 
 app.get('/api/manage/coupons', authMiddleware, managerMiddleware, async (_req, res, next) => {
   try {
-    const list = await store.listCoupons();
+    // fix-batch-93: check-in rewards are system-issued, not admin coupons
+    // — they never appear in the editable Manage list, so nobody can
+    // accidentally edit or delete a customer's earned reward.
+    const list = (await store.listCoupons()).filter((c) => !c || c.checkin !== true);
     await withCouponProductNames(list);
     // Attach usage stats (fix-batch-48/49): non-cancelled orders per coupon,
     // and per-product units sold with the coupon (for the qty caps).
