@@ -13,6 +13,10 @@ const I18N = {
     nav_home: 'Home', nav_shop: 'ဆိုင်', nav_orders: 'အော်ဒါများ', nav_manage: 'Manage',
     nav_cart: 'ခြင်းတောင်း', nav_wishlist: 'အကြိုက်ဆုံး',
     nav_checkout: 'ငွေချေ',
+    mtab_dashboard: 'Dashboard', mtab_orders: 'အော်ဒါများ', mtab_users: 'အသုံးပြုသူများ',
+    mtab_catalog: 'ပစ္စည်းများ', mtab_coupons: 'Coupon များ', mtab_vip: 'VIP',
+    mtab_banner: 'Banner', mtab_payments: 'ငွေပေးချေမှု', mtab_applink: 'App link',
+    mtab_woocommerce: 'WooCommerce', mtab_activity: 'လှုပ်ရှားမှု', mtab_devices: 'စက်ပစ္စည်းများ',
     checkout_empty: 'ခြင်းတောင်းထဲ ပစ္စည်း မရှိသေးပါ — အရင် ပစ္စည်း ရွေးပါ',
     account_title: 'ကျွန်ုပ်၏ အကောင့်', my_orders: 'ကျွန်ုပ်၏ အော်ဒါများ',
     change_password: 'Password ပြောင်းမယ်', current_password: 'လက်ရှိ Password',
@@ -237,6 +241,10 @@ const I18N = {
     nav_home: 'Home', nav_shop: 'Shop', nav_orders: 'Orders', nav_manage: 'Manage',
     nav_cart: 'Cart', nav_wishlist: 'Wishlist',
     nav_checkout: 'Checkout',
+    mtab_dashboard: 'Dashboard', mtab_orders: 'Orders', mtab_users: 'Users',
+    mtab_catalog: 'Catalog', mtab_coupons: 'Coupons', mtab_vip: 'VIP',
+    mtab_banner: 'Banner', mtab_payments: 'Payments', mtab_applink: 'App link',
+    mtab_woocommerce: 'WooCommerce', mtab_activity: 'Activity', mtab_devices: 'Devices',
     checkout_empty: 'Your cart is empty — please add products first',
     account_title: 'My Account', my_orders: 'My Orders',
     change_password: 'Change password', current_password: 'Current password',
@@ -5075,6 +5083,14 @@ function wire() {
     renderTypeChips($('#typeChips'));
     loadHomeGrid(true);
     if (!$('#view-wishlist').hidden) loadWishlist();
+    // fb92: re-render the page the user is on, so the switch applies at once.
+    // Checkout input is safe — wireCheckout saves every keystroke to
+    // state.coForm and openCheckout rebuilds from it; scroll is restored.
+    if (!$('#view-orders').hidden) loadOrders();
+    else if (!$('#view-account').hidden) renderAccount();
+    else if (!$('#view-manage').hidden) loadManage(state.manageTab);
+    else if (!$('#view-checkout').hidden) { const y = window.scrollY; openCheckout().then(() => window.scrollTo(0, y)); }
+    else paintVipStrip();
   });
   $('#cartClose').addEventListener('click', closeCart);
   $('#cartOverlay').addEventListener('click', (ev) => { if (ev.target === $('#cartOverlay')) closeCart(); });
