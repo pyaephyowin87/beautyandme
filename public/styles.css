@@ -182,10 +182,12 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .badge.out{background:#EFEDEE;color:var(--grey)}
 .card-add{width:100%;padding:9px;font-size:13px}
 .card-add:disabled{opacity:.45;cursor:not-allowed}
-/* fix-batch-96: card stepper — pink frame, as approved in the preview. */
+/* fix-batch-96: card stepper — pink frame, as approved in the preview.
+   fb97: pill shape, same height as the Add button, so the card does not
+   jump and the stepper blends with the shop's pill buttons. */
 .card-action{margin-top:8px}
-.card-stepper{display:flex;align-items:center;gap:4px;border:2px solid var(--pink);background:#FDE7F0;border-radius:14px;padding:4px}
-.card-stepper button{width:40px;height:40px;border:none;border-radius:10px;font-size:20px;font-weight:700;cursor:pointer}
+.card-stepper{display:flex;align-items:center;gap:4px;border:2px solid var(--pink);background:#FDE7F0;border-radius:999px;padding:3px;height:40px;box-sizing:border-box}
+.card-stepper button{width:34px;height:100%;border:none;border-radius:999px;font-size:18px;font-weight:700;cursor:pointer}
 .card-stepper button:first-child{background:#fff;color:var(--pink)}
 .card-stepper button:last-child{background:var(--grad);color:#fff}
 .card-stepper span{flex:1;text-align:center;font-weight:800;font-size:16px}
