@@ -82,7 +82,7 @@ const I18N = {
     view_all: 'အားလုံးကြည့်မယ်', more: 'နောက်ထပ် ပြမယ်',
     in_stock: 'Stock ရှိပါတယ်', out_stock: 'ကုန်ပြီ',
     no_image: 'ပုံ မရှိသေးပါ',
-    add_cart: 'Cart ထဲ ထည့်မယ်', added: 'ခြင်းတောင်းထဲ ထည့်ပြီးပါပြီ',
+    add_cart: 'Cart ထဲ ထည့်မယ်', added: 'ခြင်းတောင်းထဲ ထည့်ပြီးပါပြီ', in_cart: 'ခြင်းထဲ ထည့်ပြီးပါပြီ', view_cart: 'ခြင်းထဲ ကြည့်မယ်',
     loading: 'တင်နေပါတယ်…', empty: 'ပစ္စည်းမရှိသေးပါ', error_load: 'တင်မရပါ။ ပြန်ကြိုးစားကြည့်ပါ။', server_waking: 'ဆာဗာ နိုးနေပါတယ် — ခဏစောင့်ပါ…',
     subtotal: 'Subtotal', discount: 'လျှော့ဈေး', total: 'Total',
     checkout: 'ငွေချေမယ်', cart_empty: 'ခြင်းတောင်းထဲ ပစ္စည်း မရှိသေးပါ',
@@ -334,7 +334,7 @@ const I18N = {
     view_all: 'View all', more: 'Show more',
     in_stock: 'In Stock', out_stock: 'Sold Out',
     no_image: 'No photo yet',
-    add_cart: 'Add to Cart', added: 'Added to cart',
+    add_cart: 'Add to Cart', added: 'Added to cart', in_cart: 'In your cart', view_cart: 'View cart',
     loading: 'Loading…', empty: 'No products yet', error_load: 'Could not load. Please try again.', server_waking: 'Waking up the server — please wait…',
     subtotal: 'Subtotal', discount: 'Discount', total: 'Total',
     checkout: 'Checkout', cart_empty: 'Your cart is empty',
@@ -547,6 +547,7 @@ const state = {
   detailOption: null,    // selected option label
   detailQty: 1,
   cardOpt: {},           // card option pick: product id -> selected option label
+  cardProducts: {},      // fb96: product id -> last rendered product (for stepper repaints)
   co: { delivery: 'yangon_inner', payment: 'cod', account: null, screenshot: null },
   coForm: { name: '', phone: '', address: '', note: '' },
   manageTab: 'dashboard',
@@ -827,8 +828,15 @@ function updateCartBadge() {
   const n = cartCount();
   const badge = $('#navCartCount');
   if (!badge) return;
+  const changed = badge.textContent !== String(n);
   badge.hidden = n === 0;
   badge.textContent = n;
+  // fb96: pop the badge when the count changes so the eye catches it.
+  if (changed && n > 0) {
+    badge.classList.remove('pop');
+    void badge.offsetWidth;
+    badge.classList.add('pop');
+  }
 }
 
 /* ---------------- i18n apply ---------------- */
@@ -1010,6 +1018,13 @@ function imgFallback(el) {
     wrap.appendChild(s);
   }
 }
+// Selected option on a grid card: the customer's pick if still in stock,
+// else the first in-stock option, else the first option. Shared by cardHTML
+// and the fb96 card stepper so both always agree on the selected option.
+function cardSelOpt(p) {
+  if (!p.options || !p.options.length) return null;
+  return p.options.find((o) => o.label === state.cardOpt[p.id] && o.in_stock) || p.options.find((o) => o.in_stock) || p.options[0];
+}
 function cardHTML(p) {
   // Variation products: show every size/shade as a tappable chip on the card
   // so customers see the other options (and their prices) without opening the
@@ -1017,8 +1032,9 @@ function cardHTML(p) {
   const hasOpts = Array.isArray(p.options) && p.options.length > 0;
   // Default to the first option that is actually in stock (a sold-out first
   // option must not be the pre-selected one).
-  const selOpt = hasOpts ? (p.options.find((o) => o.label === state.cardOpt[p.id] && o.in_stock) || p.options.find((o) => o.in_stock) || p.options[0]) : null;
+  const selOpt = cardSelOpt(p);
   const price = displayPrice(p);
+  state.cardProducts[p.id] = p; // fb96: keep for stepper repaints
   // Sale prices do not apply to option lines at checkout (options always pay
   // their option price), so option products never show a sale badge/strike.
   const hasSale = !hasOpts && p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
@@ -1042,9 +1058,41 @@ function cardHTML(p) {
     '<span class="card-price" data-cardprice="' + esc(String(p.id)) + '">' + priceHTML + '</span>' +
     (hasOpts ? '<div class="card-opts">' + p.options.map((o) => '<button type="button" class="chip' + (o.label === selOpt.label ? ' active' : '') + '" data-opt="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" data-price="' + o.price + '"' + (o.in_stock ? '' : ' disabled') + '>' + esc(o.label) + '</button>').join('') + '</div>' : '') +
     '<span class="badge ' + (p.in_stock ? 'in' : 'out') + '">' + esc(p.in_stock ? t('in_stock') : t('out_stock')) + '</span>' +
-    '<button type="button" class="btn btn-primary card-add" data-add="' + esc(String(p.id)) + '"' + (p.in_stock ? '' : ' disabled') + '>' + esc(t('add_cart')) + '</button>' +
+    '<div class="card-action" data-action="' + esc(String(p.id)) + '">' + cardActionHTML(p) + '</div>' +
     '</div></article>';
 }
+// fix-batch-96: the grid card shows a stepper once its selected option is
+// in the cart, so the customer can see the item is added without opening
+// the cart — and change the qty in place. The stepper replaces the Add
+// button; − at qty 1 removes the line and the Add button comes back.
+function cartQtyFor(pid, optLabel) {
+  const it = state.cart.find((i) => i.key === String(pid) + '|' + (optLabel || ''));
+  return it ? it.qty : 0;
+}
+function cardActionHTML(p) {
+  const opt = cardSelOpt(p);
+  const q = p.in_stock ? cartQtyFor(p.id, opt ? opt.label : null) : 0;
+  if (q > 0) {
+    const key = String(p.id) + '|' + (opt ? opt.label : '');
+    return '<div class="card-stepper"><button type="button" data-cdec="' + esc(key) + '" aria-label="−">−</button><span>' + q + '</span><button type="button" data-cinc="' + esc(key) + '" aria-label="+">+</button></div>' +
+      '<div class="card-added">✓ ' + esc(t('in_cart')) + '</div>';
+  }
+  return '<button type="button" class="btn btn-primary card-add" data-add="' + esc(String(p.id)) + '"' + (p.in_stock ? '' : ' disabled') + '>' + esc(t('add_cart')) + '</button>';
+}
+function bindCardAction(wrap) {
+  $$('[data-add]', wrap).forEach((b) => b.addEventListener('click', () => quickAdd(b.dataset.add, state.cardOpt[b.dataset.add])));
+  $$('[data-cinc]', wrap).forEach((b) => b.addEventListener('click', () => changeQty(b.dataset.cinc, 1)));
+  $$('[data-cdec]', wrap).forEach((b) => b.addEventListener('click', () => changeQty(b.dataset.cdec, -1)));
+}
+function paintCardAction(pid) {
+  const p = state.cardProducts[pid];
+  if (!p) return;
+  $$('.card-action[data-action="' + pid + '"]').forEach((wrap) => {
+    wrap.innerHTML = cardActionHTML(p);
+    bindCardAction(wrap);
+  });
+}
+function paintCardActions() { Object.keys(state.cardProducts).forEach((pid) => paintCardAction(pid)); }
 // Card option pick: remember the choice, show its price on the card, and
 // highlight the tapped chip — without re-rendering the grid (keeps scroll).
 function applyCardOption(card, pid, label, price) {
@@ -1054,10 +1102,11 @@ function applyCardOption(card, pid, label, price) {
     if (pe) pe.innerHTML = '<span class="price-now">' + fmt(price) + '</span>';
     $$('.chip', card).forEach((c) => c.classList.toggle('active', c.dataset.label === label));
   }
+  paintCardAction(pid); // fb96: the stepper follows the newly picked option
 }
 function bindCards(container) {
   $$('[data-open]', container).forEach((b) => b.addEventListener('click', () => openProduct(b.dataset.open)));
-  $$('[data-add]', container).forEach((b) => b.addEventListener('click', () => quickAdd(b.dataset.add, state.cardOpt[b.dataset.add])));
+  $$('.card-action', container).forEach((w) => bindCardAction(w));
   $$('[data-opt]', container).forEach((b) => b.addEventListener('click', (ev) => {
     ev.stopPropagation();
     applyCardOption(b.closest('.card'), b.dataset.opt, b.dataset.label, Number(b.dataset.price));
@@ -1149,6 +1198,7 @@ function addToCart(p, optionLabel, qty) {
   updateCartBadge();
   renderCart();
   toast(t('added'));
+  paintCardAction(p.id); // fb96: the grid card swaps to its stepper
 }
 
 /* ---------------- home ---------------- */
@@ -1360,6 +1410,21 @@ function renderStickyBar() {
   // No options + a sale price: show the original price struck through.
   const origPrice = (!p.options || !p.options.length) && p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price)
     ? Number(p.price) : null;
+  const inCart = cartQtyFor(p.id, state.detailOption);
+  if (inCart > 0) {
+    // fb96: this option is already in the cart — show the cart qty stepper
+    // (same look as the grid card) and a View-cart button instead of Add.
+    const key = String(p.id) + '|' + (state.detailOption || '');
+    bar.innerHTML =
+      '<div class="sb-price"><div class="amt">' + (origPrice ? '<span class="was">' + fmt(origPrice) + '</span>' : '') + fmt(price) + '</div>' +
+      '<div class="st"><span class="badge ' + (available ? 'in' : 'out') + '">' + esc(available ? t('in_stock') : t('out_stock')) + '</span></div></div>' +
+      '<div class="card-stepper"><button type="button" data-sdec="' + esc(key) + '" aria-label="−">−</button><span>' + inCart + '</span><button type="button" data-sinc="' + esc(key) + '" aria-label="+">+</button></div>' +
+      '<button type="button" class="btn btn-primary" id="detailViewCart">' + esc(t('view_cart')) + '</button>';
+    $$('[data-sinc]', bar).forEach((b) => b.addEventListener('click', () => { changeQty(b.dataset.sinc, 1); renderStickyBar(); }));
+    $$('[data-sdec]', bar).forEach((b) => b.addEventListener('click', () => { changeQty(b.dataset.sdec, -1); renderStickyBar(); }));
+    $('#detailViewCart').addEventListener('click', () => { closeOverlay('#detailOverlay', '#detailModal'); openCart(); });
+    return;
+  }
   bar.innerHTML =
     '<div class="sb-price"><div class="amt">' + (origPrice ? '<span class="was">' + fmt(origPrice) + '</span>' : '') + fmt(price) + '</div>' +
     '<div class="st"><span class="badge ' + (available ? 'in' : 'out') + '">' + esc(available ? t('in_stock') : t('out_stock')) + '</span></div></div>' +
@@ -1388,7 +1453,7 @@ async function purgeGoneCartItems() {
   }));
   const before = state.cart.length;
   state.cart = state.cart.filter((_, idx) => checks[idx]);
-  if (state.cart.length !== before) { saveCart(); updateCartBadge(); }
+  if (state.cart.length !== before) { saveCart(); updateCartBadge(); paintCardActions(); } // fb96
 }
 async function openCart() { await purgeGoneCartItems(); renderCart(); openOverlay('#cartOverlay', '#cartDrawer'); }
 function closeCart() { closeOverlay('#cartOverlay', '#cartDrawer'); }
@@ -1418,7 +1483,7 @@ function renderCart() {
     $$('[data-dec]', wrap).forEach((b) => b.addEventListener('click', () => changeQty(b.dataset.dec, -1)));
     $$('[data-rm]', wrap).forEach((b) => b.addEventListener('click', () => {
       state.cart = state.cart.filter((i) => i.key !== b.dataset.rm);
-      saveCart(); updateCartBadge(); renderCart();
+      saveCart(); updateCartBadge(); renderCart(); paintCardActions(); // fb96
     }));
   }
   $('#cartSubtotal').textContent = fmt(cartSubtotal());
@@ -1448,6 +1513,7 @@ function changeQty(key, d) {
   item.qty += d;
   if (item.qty <= 0) state.cart = state.cart.filter((i) => i.key !== key);
   saveCart(); updateCartBadge(); renderCart();
+  paintCardActions(); // fb96: grid steppers stay in sync with the drawer
 }
 async function applyCoupon() {
   const code = $('#couponInput').value.trim().toUpperCase();
