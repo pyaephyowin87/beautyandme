@@ -1047,6 +1047,10 @@ function cardHTML(p) {
   // their option price), so option products never show a sale badge/strike.
   const hasSale = !hasOpts && p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
   const salePct = hasSale ? Math.round((1 - Number(p.sale_price) / Number(p.price)) * 100) : 0;
+  // fb99: a Sale ★ product with a sale price set but no computable % (its
+  // discount lives in an option price, e.g. Cleansing Oil 20 ml) still gets a
+  // plain Sale badge so customers can see it is on sale.
+  const hasSaleFlag = !hasSale && p.sale_featured && p.sale_price != null && p.sale_price !== '';
   const img = p.image_url
     ? '<img src="' + esc(p.image_url) + '" alt="' + esc(p.name) + '" loading="lazy" onerror="imgFallback(this)">'
     : '<span class="img-placeholder">' + esc(t('no_image')) + '</span>';
@@ -1058,7 +1062,7 @@ function cardHTML(p) {
   const wished = isWished(p.id);
   return '<article class="card' + (p.in_stock ? '' : ' soldout') + '">' +
     '<div class="card-img-wrap"><button type="button" class="card-img" data-open="' + esc(String(p.id)) + '" aria-label="' + esc(p.name) + '">' + img + '</button>' +
-    (hasSale ? '<span class="sale-badge">−' + salePct + '%</span>' : '') +
+    (hasSale ? '<span class="sale-badge">−' + salePct + '%</span>' : (hasSaleFlag ? '<span class="sale-badge">' + esc(t('sale')) + '</span>' : '')) +
     '<button type="button" class="wish-btn' + (wished ? ' active' : '') + '" data-wish="' + esc(String(p.id)) + '" aria-label="' + esc(t(wished ? 'wish_remove' : 'wish_add')) + '">' + (wished ? '♥' : '♡') + '</button></div>' +
     '<div class="card-body">' +
     '<span class="card-brand">' + esc(p.brand || '') + '</span>' +
@@ -1385,12 +1389,18 @@ function renderDetail() {
         esc(o.label) + ' — ' + fmt(o.price) + '</button>').join('') +
       '</div></div>';
   }
+  // fb99: same plain-Sale fallback as the card — a Sale ★ product whose
+  // discount lives in an option price has no computable %, so show "Sale"
+  // without a % instead of no badge at all.
+  const detailSaleBadge = (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price))
+    ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">−' + Math.round((1 - Number(p.sale_price) / Number(p.price)) * 100) + '% ' + esc(t('sale')) + '</span>'
+    : (p.sale_featured && p.sale_price != null && p.sale_price !== '' ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : '');
   $('#detailBody').innerHTML =
     '<div class="card-img">' + img + '</div>' +
     '<div class="detail-brand">' + esc(p.brand || '') + '</div>' +
     '<h2>' + esc(p.name) + '</h2>' +
     '<div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="badge ' + (p.in_stock ? 'in' : 'out') + '">' + esc(p.in_stock ? t('in_stock') : t('out_stock')) + '</span>' +
-    (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price) ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">−' + Math.round((1 - Number(p.sale_price) / Number(p.price)) * 100) + '% ' + esc(t('sale')) + '</span>' : '') + '</div>' +
+    detailSaleBadge + '</div>' +
     '<div style="margin:4px 0 10px"><button type="button" class="btn btn-outline" id="detailWishBtn"></button></div>' +
     (p.note ? '<div class="detail-note">' + esc(p.note) + '</div>' : '') +
     optsHTML;

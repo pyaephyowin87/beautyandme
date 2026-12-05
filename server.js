@@ -200,6 +200,20 @@ function publicProduct(p) {
 // product list. Used at every list/read site below.
 function notDeleted(p) { return Boolean(p) && !p.deleted; }
 
+// fb99: one definition of "on sale", used by the Sale section, the Manage
+// sale filter/count, and the VIP/coupon sale exclusions. A product counts as
+// on sale when it has a sale price below its price — OR when it is flagged
+// Sale ★ with a sale price set. The second case covers option products whose
+// discount lives in the option price: e.g. the Cleansing Oil's 20 ml option
+// was cut 19,500 → 9,750, so its base price is now 9,750 and its sale-price
+// flag (9,750) merely equals it. Without the flag case the product would
+// never list under Sale and could even stack VIP/coupon discounts on top of
+// the option discount.
+function isOnSale(p) {
+  if (!p || p.sale_price == null) return false;
+  return p.sale_price < p.price || Boolean(p.sale_featured);
+}
+
 function maskSecret(value) {
   if (!value) return null;
   const s = String(value);
@@ -535,7 +549,7 @@ app.get('/api/products', async (req, res, next) => {
     if (section === 'best') items = items.filter((p) => p.best_seller);
     else if (section === 'new') items = items.filter((p) => p.is_new);
     else if (section === 'sale') {
-      items = items.filter((p) => p.sale_price != null && p.sale_price < p.price);
+      items = items.filter(isOnSale);
       // Featured sale items first, the rest keep their order.
       items.sort((a, b) => (b.sale_featured ? 1 : 0) - (a.sale_featured ? 1 : 0));
     }
@@ -913,7 +927,7 @@ function couponItemEligible(coupon, product) {
   if (Array.isArray(coupon.products) && coupon.products.length && !coupon.products.includes(product.id)) return false;
   // Non-stackable coupons (fix-batch-50) never discount items already on
   // sale — stackable defaults to true, so older coupons keep stacking.
-  if (coupon.stackable === false && product.sale_price != null && product.sale_price < product.price) return false;
+  if (coupon.stackable === false && isOnSale(product)) return false;
   return true;
 }
 function couponCustomerEligible(coupon, phone) {
@@ -1038,7 +1052,7 @@ function vipDiscountFor(user, items, settings, nowMs, birthdayUsed) {
   for (const it of items || []) {
     const p = it.product;
     if (!p) continue;
-    if (p.sale_price != null && p.sale_price < p.price) continue;
+    if (isOnSale(p)) continue;
     base += it.unit_price * it.qty;
   }
   if (base <= 0) return { discount: 0, base: 0, pct: 0, birthday_bonus: false };
@@ -3390,13 +3404,13 @@ app.get('/api/manage/products', authMiddleware, managerMiddleware, async (req, r
       all: items.length,
       in_stock: items.filter((p) => p.in_stock).length,
       out_of_stock: items.filter((p) => !p.in_stock).length,
-      sale: items.filter((p) => p.sale_price != null && p.sale_price < p.price).length,
+      sale: items.filter(isOnSale).length,
       paused: items.filter((p) => p.paused).length,
     };
     if (req.query.stock === 'in') items = items.filter((p) => p.in_stock);
     else if (req.query.stock === 'out') items = items.filter((p) => !p.in_stock);
     if (req.query.paused === '1') items = items.filter((p) => p.paused);
-    if (req.query.sale === '1') items = items.filter((p) => p.sale_price != null && p.sale_price < p.price);
+    if (req.query.sale === '1') items = items.filter(isOnSale);
     const total = items.length;
     return res.json({ items: items.slice(offset, offset + limit), total, counts });
   } catch (err) { return next(err); }
