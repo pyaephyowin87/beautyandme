@@ -164,6 +164,11 @@ function deriveProductType(p) {
 }
 
 // Strip stock quantities from a product for customer-facing responses.
+// fix-batch-102: product photos are served with a 1-year immutable cache,
+// so a replaced photo only shows everywhere if its URL changes. Every
+// freshly minted image URL carries ?v=<upload time>; the /api/images/:id
+// handler ignores the query and serves the stored bytes for the id.
+function versionedImageUrl(id) { return '/api/images/' + id + '?v=' + Date.now(); }
 function publicProduct(p) {
   const out = {
     id: p.id,
@@ -3589,7 +3594,7 @@ app.post('/api/manage/products', authMiddleware, managerMiddleware, async (req, 
       stock,
       in_stock: stock != null ? stock > 0 : true,
       paused: false,
-      image_url: imageBuf ? '/api/images/' + id : null,
+      image_url: imageBuf ? versionedImageUrl(id) : null,
       wc_id: null,
       is_new: false,
       best_seller: false,
@@ -4003,7 +4008,7 @@ app.post('/api/manage/products/:id/image', authMiddleware, managerMiddleware, as
     const buf = Buffer.from(m[2], 'base64');
     if (buf.length > 1500 * 1024) return res.status(400).json({ error: 'image_too_large' });
     await store.saveImage(p.id, buf, 'image/' + m[1]);
-    p.image_url = '/api/images/' + p.id;
+    p.image_url = versionedImageUrl(p.id);
     await store.saveProduct(p);
     if (!migrate) await logActivity(req, 'product_photo_add', 'product', p.id, p.name);
     return res.json({ ok: true, image_url: p.image_url });
