@@ -74,7 +74,7 @@ const I18N = {
     wish_add: 'အကြိုက်ဆုံး ထဲ ထည့်မယ်', wish_remove: 'အကြိုက်ဆုံး ကနေ ဖယ်မယ်',
     wish_added: 'အကြိုက်ဆုံး ထဲ ထည့်ပြီးပါပြီ', wish_removed: 'အကြိုက်ဆုံး ကနေ ဖယ်ပြီးပါပြီ',
     clear_filters: 'ဖယ်မယ်',
-    search_ph: 'ရှာဖွေမည်…', search_btn: 'ရှာမယ်',
+    search_ph: 'ရှာဖွေမည်…', search_btn: 'ရှာမယ်', search_all_for: '“{q}” ကို အကုန်ရှာမယ်',
     cart: 'ခြင်းတောင်း', login: 'အကောင့် ဝင်မယ်', logout: 'ထွက်မယ်', account: 'အကောင့်',
     hero_tag: 'အလှအပ ပစ္စည်းများ — စိတ်ချယုံကြည်ရသော K-Beauty ဆိုင်',
     hero_banner: 'Hero banner ပုံ', hero_banner_hint: 'Home အပေါ်ဆုံး box မှာ ပြမယ့် ပုံ — promotion ပုံ တင်လို့ရတယ်။ ပုံ မရှိရင် စာပဲ ပြမယ်။', hero_upload: 'ပုံ တင်မယ်', hero_change: 'ပုံ ပြောင်းမယ်', hero_remove: 'ပုံ ဖြုတ်မယ်', hero_no_image: 'ပုံ မရှိသေးပါ', hero_saved: 'သိမ်းပြီးပါပြီ',
@@ -330,7 +330,7 @@ const I18N = {
     wish_add: 'Add to Wishlist', wish_remove: 'Remove from Wishlist',
     wish_added: 'Added to wishlist', wish_removed: 'Removed from wishlist',
     clear_filters: 'Clear',
-    search_ph: 'Search…', search_btn: 'Search',
+    search_ph: 'Search…', search_btn: 'Search', search_all_for: 'Search all for “{q}”',
     cart: 'Cart', login: 'Log in', logout: 'Log out', account: 'Account',
     hero_tag: 'Trusted K-Beauty shop — beauty products you can rely on',
     hero_banner: 'Hero banner image', hero_banner_hint: 'Image shown in the top box on Home — use it for promotions. Without an image, the text shows instead.', hero_upload: 'Upload image', hero_change: 'Change image', hero_remove: 'Remove image', hero_no_image: 'No image yet', hero_saved: 'Saved',
@@ -5608,20 +5608,81 @@ function wire() {
   $('#homeMoreBtn').addEventListener('click', () => loadHomeGrid(false));
   $('#homeClearBtn').addEventListener('click', clearHomeFilters);
   let searchTimer = null;
-  const doSearch = () => {
+  const doSearch = (closeSuggest) => {
+    if (closeSuggest) hideSuggest();
     const q = $('#searchInput').value.trim();
     state.searchQuery = q.length >= 2 ? q : '';
     state.sectionFilter = '';
     showView('home');
     loadHomeGrid(true);
   };
-  $('#searchBtn').addEventListener('click', doSearch);
-  $('#searchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
+  // fb101: live search suggestions — a popup under the search box with the
+  // top matching products (thumb + name + price). Tap a row to open that
+  // product; tap the footer row for the full results. It reuses the same
+  // /products?q= search as the grid (same matching: name/brand/category/
+  // type/options/SKU, case-insensitive substring). It only *shows* matches
+  // — the Search button, Enter and the auto grid reload all work as before.
+  // The debounced auto-search deliberately does NOT close the popup (it
+  // would flash away 200 ms after appearing); only an explicit action does.
+  let suggTimer = null;
+  let suggSeq = 0;
+  const hideSuggest = () => { const b = $('#searchSuggest'); if (b) b.hidden = true; };
+  const suggPriceHTML = (p) => {
+    const hasOpts = Array.isArray(p.options) && p.options.length > 0;
+    const hasSale = !hasOpts && p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
+    if (hasSale) return '<span class="was">' + fmt(p.price) + '</span>' + fmt(p.sale_price);
+    return fmt(displayPrice(p));
+  };
+  const paintSuggest = (items, q) => {
+    const box = $('#searchSuggest');
+    if (!box) return;
+    if ($('#searchInput').value.trim() !== q) return; // typed on already
+    if (!items.length) {
+      box.innerHTML = '<div class="sugg-empty">' + esc(t('no_products_found')) + '</div>';
+      box.hidden = false;
+      return;
+    }
+    box.innerHTML = items.map((p) =>
+      '<button type="button" class="sugg-row" data-sugg="' + esc(String(p.id)) + '">' +
+      (p.image_url ? '<img class="sugg-thumb" src="' + esc(p.image_url) + '" alt="" loading="lazy" onerror="this.remove()">' : '<span class="sugg-thumb-ph">🖼</span>') +
+      '<span class="sugg-name">' + esc(p.name) + '</span>' +
+      '<span class="sugg-price">' + suggPriceHTML(p) + '</span></button>'
+    ).join('') +
+    '<button type="button" class="sugg-row sugg-all" data-sugg-all="1">🔍 ' + esc(t('search_all_for').replace('{q}', q)) + '</button>';
+    box.hidden = false;
+  };
+  const fetchSuggest = async (q) => {
+    const seq = ++suggSeq;
+    try {
+      const data = await api('/products?q=' + encodeURIComponent(q) + '&limit=6');
+      if (seq !== suggSeq) return; // a newer keystroke already fired
+      paintSuggest(data.items || [], q);
+    } catch (e) { /* suggestions are best-effort; the grid search still works */ }
+  };
+  $('#searchBtn').addEventListener('click', () => doSearch(true));
+  $('#searchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(true); else if (e.key === 'Escape') hideSuggest(); });
   $('#searchInput').addEventListener('input', () => {
     clearTimeout(searchTimer);
+    clearTimeout(suggTimer);
+    const v = $('#searchInput').value.trim();
+    if (v.length < 2) { hideSuggest(); return; }
+    suggTimer = setTimeout(() => fetchSuggest(v), 300);
     searchTimer = setTimeout(() => {
       if ($('#searchInput').value.trim().length >= 2) doSearch();
     }, 500);
+  });
+  $('#searchSuggest').addEventListener('click', (e) => {
+    const all = e.target.closest('[data-sugg-all]');
+    if (all) { hideSuggest(); $('#searchInput').blur(); doSearch(); return; }
+    const row = e.target.closest('[data-sugg]');
+    if (!row) return;
+    hideSuggest();
+    $('#searchInput').blur();
+    openProduct(row.dataset.sugg);
+  });
+  document.addEventListener('click', (e) => {
+    const box = $('#searchSuggest');
+    if (box && !box.hidden && !e.target.closest('.search-row')) hideSuggest();
   });
 }
 
