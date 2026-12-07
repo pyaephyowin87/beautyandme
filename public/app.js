@@ -36,7 +36,7 @@ const I18N = {
     checkin_use_title: 'Daily Check-in Coupon များ',
     checkin_use_hint: 'Order 50,000 Ks ပြည့်မှ သုံးလို့ရမယ်',
     checkin_more_needed: 'Ks လိုသေးတယ်',
-    checkin_discount: 'Check-in လျှော့ဈေး',
+    checkin_discount: 'Check-in လျှော့ဈေး', promo_discount: 'Medicube လျှော့ဈေး',
     checkin_invalid: 'Check-in coupon သုံးလို့ မရပါ — ထပ်စစ်ကြည့်ပါ',
     checkin_only_msg: 'Check-in coupon ကို Checkout မှာ ရွေးသုံးပါ',
     checkin_wd_mon: 'လာ', checkin_wd_tue: 'ဂါ', checkin_wd_wed: 'ဟူး', checkin_wd_thu: 'တေး',
@@ -292,7 +292,7 @@ const I18N = {
     checkin_use_title: 'Daily Check-in coupons',
     checkin_use_hint: 'Usable on orders of 50,000 Ks or more',
     checkin_more_needed: 'Ks more needed',
-    checkin_discount: 'Check-in discount',
+    checkin_discount: 'Check-in discount', promo_discount: 'Medicube discount',
     checkin_invalid: 'Check-in coupon could not be applied — please try again',
     checkin_only_msg: 'Use check-in coupons at checkout',
     checkin_wd_mon: 'Mo', checkin_wd_tue: 'Tu', checkin_wd_wed: 'We', checkin_wd_thu: 'Th',
@@ -779,7 +779,7 @@ function yangonInputToISO(v) {
   const d = new Date(String(v).trim() + ':00+06:30');
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
-function cartTotal() { return Math.max(0, cartSubtotal() - couponDiscount() - vipDiscount() - checkinDiscount()); }
+function cartTotal() { return Math.max(0, cartSubtotal() - couponDiscount() - vipDiscount() - promoDiscount() - checkinDiscount()); }
 // Daily Check-in discount (fix-batch-93): the picked check-in coupons,
 // each a fixed amount, stacking with each other AND with the VIP discount
 // or one regular coupon. Only when the subtotal reaches 50,000 Ks; the
@@ -795,7 +795,7 @@ function checkinDiscount() {
   const sel = checkinSelectedCoupons();
   if (!sel.length) return 0;
   if (cartSubtotal() < CHECKIN_MIN_SUBTOTAL) return 0;
-  const room = cartSubtotal() - couponDiscount() - vipDiscount();
+  const room = cartSubtotal() - couponDiscount() - vipDiscount() - promoDiscount();
   const sum = sel.reduce((a, c) => a + (Number(c.value) || 0), 0);
   return Math.min(sum, Math.max(0, room));
 }
@@ -829,6 +829,37 @@ function paintVipRow() {
   $('#cartVipDiscount').textContent = '−' + fmt(d);
   const lbl = $('#lblVipDiscount');
   if (lbl) lbl.textContent = t('vip_discount') + (state.vipPreview && state.vipPreview.pct ? ' ' + state.vipPreview.pct + '%' : '');
+  const total = $('#cartTotal');
+  if (total) total.textContent = fmt(cartTotal());
+}
+// fb100: Medicube tier promotion preview — server-computed, public (no
+// login). Runs on every cart change like the VIP preview; the server
+// re-computes it at order time, so this is display math only.
+let promoPreviewTimer = null;
+let promoPreviewSeq = 0;
+function promoDiscount() { return (state.promoPreview && state.promoPreview.discount) || 0; }
+function refreshPromoPreview() {
+  clearTimeout(promoPreviewTimer);
+  promoPreviewTimer = setTimeout(doRefreshPromoPreview, 350);
+}
+async function doRefreshPromoPreview() {
+  const seq = ++promoPreviewSeq;
+  if (!state.cart.length) { state.promoPreview = null; paintPromoRow(); return; }
+  try {
+    const res = await api('/promo/medicube-preview', { method: 'POST', body: JSON.stringify({ items: state.cart.map((i) => ({ product_id: i.product_id, qty: i.qty, option_label: i.option_label || undefined })) }), idempotent: true });
+    if (seq !== promoPreviewSeq) return;
+    state.promoPreview = (res && res.discount > 0) ? { discount: res.discount, pct: res.pct, qty: res.qty } : null;
+  } catch (e) { if (seq === promoPreviewSeq) state.promoPreview = null; }
+  paintPromoRow();
+}
+function paintPromoRow() {
+  const row = $('#cartPromoRow');
+  if (!row) return;
+  const d = promoDiscount();
+  row.hidden = d <= 0;
+  $('#cartPromoDiscount').textContent = '−' + fmt(d);
+  const lbl = $('#lblPromoDiscount');
+  if (lbl) lbl.textContent = t('promo_discount') + (state.promoPreview && state.promoPreview.pct ? ' ' + state.promoPreview.pct + '%' : '');
   const total = $('#cartTotal');
   if (total) total.textContent = fmt(cartTotal());
 }
@@ -867,6 +898,7 @@ function applyI18n() {
   $('#lblSubtotal').textContent = t('subtotal');
   $('#lblDiscount').textContent = t('discount');
   $('#lblCheckinDiscount').textContent = t('checkin_discount');
+  $('#lblPromoDiscount').textContent = t('promo_discount');
   $('#lblTotal').textContent = t('total');
   $('#checkoutBtn').textContent = t('checkout');
   $('#homeMoreBtn').textContent = t('more');
@@ -1509,6 +1541,7 @@ function renderCart() {
   $('#cartDiscountRow').hidden = disc <= 0;
   $('#cartDiscount').textContent = '−' + fmt(disc);
   paintVipRow();
+  paintPromoRow(); // fb100
   // fix-batch-93: check-in discount row (only when coupons are picked).
   const chk = checkinDiscount();
   const chkRow = $('#cartCheckinRow');
@@ -1517,6 +1550,7 @@ function renderCart() {
     $('#cartCheckinDiscount').textContent = '−' + fmt(chk);
   }
   refreshVipPreview();
+  refreshPromoPreview(); // fb100
   $('#cartTotal').textContent = fmt(cartTotal());
   $('#checkoutBtn').disabled = state.cart.length === 0;
   const cm = $('#couponMsg');
@@ -2352,6 +2386,7 @@ function checkoutTotalsHtml() {
     '<div class="order-summary-line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(cartSubtotal()) + '</span></div>' +
     (couponDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('discount')) + ' (' + esc(state.coupon.code) + ')</span><span>−' + fmt(couponDiscount()) + '</span></div>' : '') +
     (vipDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('vip_discount')) + (state.vipPreview && state.vipPreview.pct ? ' ' + state.vipPreview.pct + '%' : '') + '</span><span>−' + fmt(vipDiscount()) + '</span></div>' : '') +
+    (promoDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('promo_discount')) + (state.promoPreview && state.promoPreview.pct ? ' ' + state.promoPreview.pct + '%' : '') + '</span><span>−' + fmt(promoDiscount()) + '</span></div>' : '') +
     (checkinDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('checkin_discount')) + '</span><span>−' + fmt(checkinDiscount()) + '</span></div>' : '') +
     '<div class="order-summary-line grand"><span>' + esc(t('total')) + '</span><span>' + fmt(cartTotal()) + '</span></div>' +
     '<div class="delivery-line" id="coDeliveryLine">' + esc(t(DELIVERY[state.co.delivery].noteKey)) + '</div>' +
@@ -2739,6 +2774,7 @@ async function openOrderDetail(id) {
       ((o.vip_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('vip_discount')) + (o.vip_pct ? ' ' + o.vip_pct + '%' : '') + '</span><span>−' + fmt(o.vip_discount) + '</span></div>' : '') +
       (o.discount ? '<div class="line"><span>' + esc(t('discount')) + '</span><span>−' + fmt(o.discount) + '</span></div>' : '') +
       ((o.checkin_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('checkin_discount')) + '</span><span>−' + fmt(o.checkin_discount) + '</span></div>' : '') +
+      ((o.promo_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('promo_discount')) + (o.promo_pct ? ' ' + o.promo_pct + '%' : '') + '</span><span>−' + fmt(o.promo_discount) + '</span></div>' : '') +
       '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(o.total) + '</strong></div>' +
       '<div class="delivery-line">' + esc(o.delivery_note || (o.delivery_fee != null && o.delivery_fee > 0 ? t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery') : '')) + '</div>' +
       // fix-batch-87 (2): the transfer screenshot — uploaded at checkout,
@@ -3116,6 +3152,7 @@ async function renderManualOrder(body) {
     '<hr>' +
     '<div class="line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(subtotal) + '</span></div>' +
     (vipDiscount > 0 ? '<div class="line"><span>' + esc(t('vip_discount')) + (p && p.vip_pct ? ' ' + p.vip_pct + '%' : '') + '</span><span>−' + fmt(vipDiscount) + '</span></div>' : '') +
+    (p && (p.promo_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('promo_discount')) + (p.promo_pct ? ' ' + p.promo_pct + '%' : '') + '</span><span>−' + fmt(p.promo_discount) + '</span></div>' : '') +
     '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(total) + '</strong></div>' +
     '<div class="delivery-line">' + esc(deliveryLabel(m.delivery)) + ' — ' + esc(t(DELIVERY[m.delivery].noteKey)) + '</div>' +
     '<div class="line"><span>' + esc(t('payment')) + '</span><span>' + esc(t(m.payment)) + (m.payment === 'transfer' ? ' — ' + esc(t(m.transferStatus === 'paid' ? 'mo_transfer_paid' : 'mo_transfer_pending')) : '') + '</span></div>' +
@@ -3336,6 +3373,7 @@ async function openAdminOrder(id) {
       ((o.vip_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('vip_discount')) + (o.vip_pct ? ' ' + o.vip_pct + '%' : '') + '</span><span>−' + fmt(o.vip_discount) + '</span></div>' : '') +
       (o.discount ? '<div class="line"><span>' + esc(t('discount')) + '</span><span>−' + fmt(o.discount) + '</span></div>' : '') +
       ((o.checkin_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('checkin_discount')) + '</span><span>−' + fmt(o.checkin_discount) + '</span></div>' : '') +
+      ((o.promo_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('promo_discount')) + (o.promo_pct ? ' ' + o.promo_pct + '%' : '') + '</span><span>−' + fmt(o.promo_discount) + '</span></div>' : '') +
       '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(o.total) + '</strong></div>' +
       '<div class="delivery-line">' + esc(o.delivery_note || (o.delivery_fee != null && o.delivery_fee > 0 ? t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery') : '')) + '</div>' +
       shotSection +
@@ -3685,6 +3723,7 @@ function voucherPrintHTML(o, vipScan, showVipScan, printedBy) {
   if (o.vip_discount) lines.push(row(t('vip_discount') + (o.vip_pct ? ' ' + o.vip_pct + '%' : ''), '−' + fmt(o.vip_discount)));
   if (o.discount) lines.push(row(t('discount'), '−' + fmt(o.discount)));
   if (o.checkin_discount) lines.push(row(t('checkin_discount'), '−' + fmt(o.checkin_discount)));
+  if (o.promo_discount) lines.push(row(t('promo_discount') + (o.promo_pct ? ' ' + o.promo_pct + '%' : ''), '−' + fmt(o.promo_discount)));
   lines.push('<div class="vp-row vp-total"><span>' + esc(t('total')) + '</span><span>' + esc(fmt(o.total)) + '</span></div>');
   if (o.delivery_fee != null && o.delivery_fee > 0) lines.push('<div class="vp-center">' + esc(t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery')) + '</div>');
   if (o.note) lines.push('<div class="vp-note"><strong>' + esc(t('order_note')) + ':</strong> ' + esc(o.note) + '</div>');

@@ -214,6 +214,28 @@ function isOnSale(p) {
   return p.sale_price < p.price || Boolean(p.sale_featured);
 }
 
+// fb100: Medicube tier promotion (Facebook post 2026-12-07, Pyae approved):
+// Buy 1 Medicube item → 10% off, Buy 2 → 15%, Buy 3+ → 20% — on the
+// Medicube lines only, automatic (no coupon code, so the quantity can never
+// be faked the way a typed code could). Tier is by TOTAL Medicube quantity
+// in the order, any mix. A Medicube line always carries this discount, so
+// like sale items it never also takes a VIP discount or a non-stackable
+// coupon (see vipDiscountFor and couponItemEligible below).
+const MEDICUBE_TIERS = [{ minQty: 1, pct: 10 }, { minQty: 2, pct: 15 }, { minQty: 3, pct: 20 }];
+function isMedicube(p) { return !!p && normName(p.brand || '') === 'medicube'; }
+function medicubeTierFor(items) {
+  let qty = 0, base = 0;
+  for (const it of items || []) {
+    if (!it.product || !isMedicube(it.product)) continue;
+    qty += Number(it.qty) || 0;
+    base += it.unit_price * (Number(it.qty) || 0);
+  }
+  if (qty <= 0 || base <= 0) return { qty: 0, pct: 0, discount: 0, base: 0 };
+  let pct = 0;
+  for (const t of MEDICUBE_TIERS) if (qty >= t.minQty) pct = t.pct;
+  return { qty, pct, base, discount: Math.round((base * pct) / 100) };
+}
+
 function maskSecret(value) {
   if (!value) return null;
   const s = String(value);
@@ -927,7 +949,7 @@ function couponItemEligible(coupon, product) {
   if (Array.isArray(coupon.products) && coupon.products.length && !coupon.products.includes(product.id)) return false;
   // Non-stackable coupons (fix-batch-50) never discount items already on
   // sale — stackable defaults to true, so older coupons keep stacking.
-  if (coupon.stackable === false && isOnSale(product)) return false;
+  if (coupon.stackable === false && (isOnSale(product) || isMedicube(product))) return false;
   return true;
 }
 function couponCustomerEligible(coupon, phone) {
@@ -1042,7 +1064,9 @@ function vipTierPct(settings, eligibleBase) {
 }
 // Discount is computed on the ELIGIBLE items only (full-price items).
 // Sale items never get the VIP discount (post rule); option products have
-// no sale price, so they are always eligible. items: [{unit_price, qty, product}]
+// no sale price, so they are always eligible. fb100: Medicube lines never
+// get it either — they always carry the tier discount.
+// items: [{unit_price, qty, product}]
 // birthdayUsed: the birthday extra is once per birthday month (fix-batch-65)
 // — when true, only the tier discount applies. Returns birthday_bonus so
 // the caller can record that this order consumed the birthday extra.
@@ -1053,6 +1077,7 @@ function vipDiscountFor(user, items, settings, nowMs, birthdayUsed) {
     const p = it.product;
     if (!p) continue;
     if (isOnSale(p)) continue;
+    if (isMedicube(p)) continue; // fb100: always tier-discounted
     base += it.unit_price * it.qty;
   }
   if (base <= 0) return { discount: 0, base: 0, pct: 0, birthday_bonus: false };
@@ -1583,6 +1608,31 @@ app.post('/api/vip/preview', authMiddleware, async (req, res, next) => {
   } catch (err) { return next(err); }
 });
 
+// fb100: Medicube tier preview for the cart — public, no login (the promo
+// is for everyone, guest or member). Same item resolution as the VIP
+// preview; order placement re-computes it server-side and never trusts
+// this preview.
+app.post('/api/promo/medicube-preview', async (req, res, next) => {
+  try {
+    const items = (req.body || {}).items;
+    const resolved = [];
+    if (Array.isArray(items)) {
+      for (const it of items) {
+        const product = await store.getProduct(it.product_id);
+        if (!product || product.deleted) continue;
+        let unitPrice = product.sale_price != null && product.sale_price < product.price
+          ? product.sale_price : product.price;
+        if (Array.isArray(product.options) && product.options.length && it.option_label) {
+          const opt = product.options.find((o) => normName(o.label) === normName(it.option_label));
+          if (opt) unitPrice = opt.price;
+        }
+        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product });
+      }
+    }
+    return res.json(medicubeTierFor(resolved));
+  } catch (err) { return next(err); }
+});
+
 // VIP settings (Manage → VIP Settings, owner only — fix-batch-80: managers
 // no longer see the VIP tab or grant VIP). The tiers and thresholds change
 // often, so the admin edits them here instead of asking for a code change.
@@ -1958,6 +2008,10 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
       vipBirthdayMonth = vipBirthdayBonus ? vipBirthdayMonthKey() : null;
     }
 
+    // fb100: Medicube tier discount — automatic, on Medicube lines only.
+    const tier = medicubeTierFor(calcItems);
+    const promoDiscount = tier.discount;
+
     // Daily Check-in coupons (fix-batch-93): fixed 1,000 Ks each, stacking
     // with each other AND with the VIP discount or one regular coupon —
     // never two % discounts (the VIP/coupon XOR above already enforces
@@ -1985,7 +2039,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
         const cc = await store.getCoupon(code);
         if (!cc || cc.checkin !== true) return res.status(400).json({ error: 'invalid_checkin_coupon' });
         if (await couponRefusalReason(cc, custPhone)) return res.status(400).json({ error: 'invalid_checkin_coupon' });
-        const room = subtotal - discount - vipDiscount - checkinDiscount;
+        const room = subtotal - discount - vipDiscount - promoDiscount - checkinDiscount;
         const d = Math.min(Number(cc.value) || 0, Math.max(0, room));
         if (d <= 0) return res.status(400).json({ error: 'invalid_checkin_coupon' });
         checkinDiscount += d;
@@ -1998,7 +2052,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     const deliveryFee = DELIVERY_FEES[deliveryMethod];
     // Delivery fee is NEVER added to the total — customer pays the courier
     // on delivery (or picks up in store).
-    const total = Math.max(0, subtotal - discount - vipDiscount - checkinDiscount);
+    const total = Math.max(0, subtotal - discount - vipDiscount - promoDiscount - checkinDiscount);
 
     // Order id: BM-YYYYMMDD-NNNN (fix-batch-89: sequential per-day).
     const now = new Date();
@@ -2027,6 +2081,9 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
       vip_pct: vipPct,
       vip_birthday_bonus: vipBirthdayBonus,
       vip_birthday_month: vipBirthdayMonth,
+      promo_discount: promoDiscount,
+      promo_pct: tier.pct,
+      promo_qty: tier.qty,
       total,
       delivery_fee: deliveryFee,
       delivery_note: deliveryNote(deliveryMethod, deliveryFee),
@@ -2106,6 +2163,7 @@ app.post('/api/manage/orders/preview', authMiddleware, managerMiddleware, async 
     if (resolved.error) return res.status(400).json({ error: resolved.error, product_id: resolved.product_id });
     const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i] }));
     const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
+    const tier = medicubeTierFor(calcItems); // fb100
     let deliveryMethod = body.delivery_method;
     if (deliveryMethod === 'outside_yangon') deliveryMethod = 'outside';
     const deliveryFee = deliveryMethod && Object.prototype.hasOwnProperty.call(DELIVERY_FEES, deliveryMethod)
@@ -2115,7 +2173,10 @@ app.post('/api/manage/orders/preview', authMiddleware, managerMiddleware, async 
       vip_discount: vip.discount,
       vip_pct: vip.pct,
       vip_birthday_bonus: vip.birthday_bonus,
-      total: resolved.subtotal - vip.discount,
+      promo_discount: tier.discount,
+      promo_pct: tier.pct,
+      promo_qty: tier.qty,
+      total: resolved.subtotal - vip.discount - tier.discount,
       delivery_fee: deliveryFee,
     });
   } catch (err) { return next(err); }
@@ -2185,10 +2246,11 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
     if (short) return res.status(400).json({ error: 'insufficient_stock', product_id: short });
     const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i] }));
     const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
+    const tier = medicubeTierFor(calcItems); // fb100
     const deliveryFee = DELIVERY_FEES[deliveryMethod];
     // Delivery fee is NEVER added to the total — customer pays the
     // courier on delivery (or picks up in store).
-    const total = resolved.subtotal - vip.discount;
+    const total = resolved.subtotal - vip.discount - tier.discount;
     const now = new Date();
     const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
     const orderId = await nextVoucherNumber(ymd);
@@ -2201,6 +2263,9 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
       vip_pct: vip.pct,
       vip_birthday_bonus: vip.birthday_bonus,
       vip_birthday_month: vip.birthday_month,
+      promo_discount: tier.discount,
+      promo_pct: tier.pct,
+      promo_qty: tier.qty,
       total,
       delivery_fee: deliveryFee,
       delivery_note: deliveryNote(deliveryMethod, deliveryFee),
@@ -2860,6 +2925,8 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
       order.vip_birthday_month = v.birthday_bonus ? vipBirthdayMonthKey() : null;
     }
     const oldTotal = order.total;
+    // fb100: re-apply the Medicube tier discount on the edited items.
+    const tierEdit = medicubeTierFor(calcItemsEdit);
     // Website stock: move it by the quantity delta per line.
     if (order.stock_adjusted && !order.stock_returned) {
       const deltas = [];
@@ -2881,10 +2948,13 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
     order.discount = discount;
     order.vip_discount = vipDiscount;
     order.vip_pct = vipPct;
+    order.promo_discount = tierEdit.discount;
+    order.promo_pct = tierEdit.pct;
+    order.promo_qty = tierEdit.qty;
     // fix-batch-93: keep the check-in discount — it was earned at order
     // time and stays, even when items change. Clamped so the total can
     // never go below 0 if the new subtotal shrank under it.
-    order.total = Math.max(0, subtotal - discount - vipDiscount - (order.checkin_discount || 0));
+    order.total = Math.max(0, subtotal - discount - vipDiscount - tierEdit.discount - (order.checkin_discount || 0));
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
     // Change summary for the activity log.
@@ -2934,8 +3004,13 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
       order.vip_pct = v.pct;
       order.vip_birthday_bonus = !!v.birthday_bonus;
       order.vip_birthday_month = v.birthday_bonus ? vipBirthdayMonthKey() : null;
+      // fb100: the Medicube tier discount stays — it is automatic, not a coupon.
+      const tierRm = medicubeTierFor(vCalcItems);
+      order.promo_discount = tierRm.discount;
+      order.promo_pct = tierRm.pct;
+      order.promo_qty = tierRm.qty;
       // fix-batch-93: keep the check-in discount (see item edit above).
-      order.total = Math.max(0, order.subtotal - order.vip_discount - (order.checkin_discount || 0));
+      order.total = Math.max(0, order.subtotal - order.vip_discount - tierRm.discount - (order.checkin_discount || 0));
       order.updated_at = new Date().toISOString();
       await store.saveOrder(order);
       await logActivity(req, 'order_coupon', 'order', order.id, `coupon removed — total: ${oldTotal} → ${order.total} Ks`);
@@ -2962,8 +3037,13 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
     order.vip_pct = 0;
     order.vip_birthday_bonus = false;
     order.vip_birthday_month = null;
+    // fb100: the Medicube tier discount stays — it is automatic, not a coupon.
+    const tierAp = medicubeTierFor(calcItems);
+    order.promo_discount = tierAp.discount;
+    order.promo_pct = tierAp.pct;
+    order.promo_qty = tierAp.qty;
     // fix-batch-93: keep the check-in discount (see item edit above).
-    order.total = Math.max(0, order.subtotal - discount - (order.checkin_discount || 0));
+    order.total = Math.max(0, order.subtotal - discount - tierAp.discount - (order.checkin_discount || 0));
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
     await logActivity(req, 'order_coupon', 'order', order.id, `coupon ${coupon.code} applied — discount ${discount} Ks, total: ${oldTotal} → ${order.total} Ks`);
