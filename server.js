@@ -116,7 +116,7 @@ function newToken() {
 }
 
 async function publicUser(user) {
-  return { id: user.id, name: user.name, phone: user.phone, email: user.email || null, address: user.address || null, is_manager: await isManagerPhone(user.phone), is_sale_staff: await isSaleStaffPhone(user.phone), is_owner: user.phone === MANAGER_PHONE };
+  return { id: user.id, name: user.name, phone: user.phone, phone2: user.phone2 || null, email: user.email || null, address: user.address || null, is_manager: await isManagerPhone(user.phone), is_sale_staff: await isSaleStaffPhone(user.phone), is_owner: user.phone === MANAGER_PHONE };
 }
 
 // Product type, derived from the product name. The POS category field is
@@ -940,6 +940,31 @@ app.post('/api/me/address', authMiddleware, async (req, res, next) => {
       if (cleanAddress.length > 500) return res.status(400).json({ error: 'invalid_address' });
     }
     req.user.address = cleanAddress;
+    await store.saveUser(req.user);
+    return res.json({ user: await publicUser(req.user) });
+  } catch (err) { return next(err); }
+});
+
+// Logged-in customer adds, changes or clears their second (contact-only)
+// phone number (My Account, fix-batch-103). NOT a login — the primary
+// phone stays the account identity. Guardrails: valid Myanmar number,
+// different from their own primary, and not used by ANY other account as
+// primary or second (so staff search stays unambiguous and a future
+// login-alias step cannot split one number across two accounts).
+app.post('/api/me/phone2', authMiddleware, async (req, res, next) => {
+  try {
+    const { phone2 } = req.body || {};
+    let clean = null;
+    if (phone2 != null && String(phone2).trim() !== '') {
+      clean = normalizePhone(phone2);
+      if (!isValidMyanmarPhone(clean)) return res.status(400).json({ error: 'invalid_phone' });
+      if (clean === normalizePhone(req.user.phone)) return res.status(400).json({ error: 'phone2_same_as_primary' });
+      const clash = (await store.listUsers()).find((u) =>
+        u.phone !== req.user.phone &&
+        (normalizePhone(u.phone) === clean || (u.phone2 && normalizePhone(u.phone2) === clean)));
+      if (clash) return res.status(400).json({ error: 'phone2_registered' });
+    }
+    req.user.phone2 = clean;
     await store.saveUser(req.user);
     return res.json({ user: await publicUser(req.user) });
   } catch (err) { return next(err); }
@@ -3151,6 +3176,9 @@ app.get('/api/manage/users', authMiddleware, managerMiddleware, async (req, res,
       vip_birthday: u.vip_birthday || null,
       // fix-batch-85: the admin manual-order screen prefills the saved
       // delivery address from here (manager-gated endpoint only).
+      // fix-batch-103: second (contact-only) phone — shown in Manage and
+      // searchable by staff, same as the primary.
+      phone2: u.phone2 || null,
       address: u.address || null,
       // fix-batch-86: last delivery address (most recent non-cancelled
       // order) — prefill fallback when the account has no saved address,
@@ -3177,6 +3205,7 @@ app.get('/api/manage/users', authMiddleware, managerMiddleware, async (req, res,
       list = list.filter((u) =>
         String(u.name || '').toLowerCase().includes(needle) ||
         String(u.phone || '').includes(needle) ||
+        String(u.phone2 || '').includes(needle) ||
         String(u.vip_code || '').toLowerCase().includes(needle));
     }
     const total = list.length;

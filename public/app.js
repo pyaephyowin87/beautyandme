@@ -88,7 +88,7 @@ const I18N = {
     checkout: 'ငွေချေမယ်', cart_empty: 'ခြင်းတောင်းထဲ ပစ္စည်း မရှိသေးပါ',
     coupon_applied: 'Coupon သုံးပြီးပါပြီ', coupon_invalid: 'Coupon မမှန်ပါ',
     checkout_title: 'ငွေချေမည်',
-    name: 'နာမည်', phone: 'ဖုန်း', address: 'လိပ်စာ', address_placeholder: 'အိမ်လိပ်စာ ဖြည့်ပါ',
+    name: 'နာမည်', phone: 'ဖုန်း', phone2: 'ဒုတိယ ဖုန်း', phone2_hint: 'Rider ဆက်ဖို့ ဒုတိယ ဖုန်း (မရှိရင် ချန်ထားလို့ ရပါတယ်)', phone2_registered: 'ဒီဖုန်းနံပါတ်က တခြား account မှာ သုံးနေပါတယ်', phone2_same_as_primary: 'ဒုတိယ ဖုန်းက အဓိက ဖုန်းနဲ့ တူလို့ မရပါ', delivery_phone_pick: 'Rider ဆက်ရမယ့် ဖုန်း ရွေးပါ', address: 'လိပ်စာ', address_placeholder: 'အိမ်လိပ်စာ ဖြည့်ပါ',
     order_note: 'မှတ်ချက် (မလိုအပ်ပါ)', order_note_placeholder: 'ဥပမာ — ဘယ်နေ့ ပို့ပေးပါ၊ voucher မထည့်ပါနဲ့၊ ရုံးချိန်အတွင်း ပို့ပေးပါ', order_note_has: 'မှတ်ချက် ရှိပါတယ်', invalid_note: 'မှတ်ချက် အရမ်းရှည်နေပါတယ်',
     customer_info: 'ဝယ်သူ အချက်အလက်', delivery: 'ပို့ဆောင်မှု', payment: 'ငွေပေးချေမှု',
     delivery_inner: 'ရန်ကုန်', delivery_outer: 'မန္တလေး',
@@ -344,7 +344,7 @@ const I18N = {
     checkout: 'Checkout', cart_empty: 'Your cart is empty',
     coupon_applied: 'Coupon applied', coupon_invalid: 'Invalid coupon',
     checkout_title: 'Checkout',
-    name: 'Name', phone: 'Phone', address: 'Address', address_placeholder: 'Enter your home address',
+    name: 'Name', phone: 'Phone', phone2: 'Second phone', phone2_hint: 'Second number for the rider to call (optional)', phone2_registered: 'This number is already used by another account', phone2_same_as_primary: 'Second phone must be different from your main phone', delivery_phone_pick: 'Choose which number the rider should call', address: 'Address', address_placeholder: 'Enter your home address',
     order_note: 'Note (optional)', order_note_placeholder: 'e.g. deliver on a certain day, no voucher please, office hours only', order_note_has: 'Has a note', invalid_note: 'Note is too long',
     customer_info: 'Customer details', delivery: 'Delivery', payment: 'Payment',
     delivery_inner: 'Yangon', delivery_outer: 'Mandalay',
@@ -1690,6 +1690,12 @@ async function openCheckout() {
     '<div class="checkout-card"><h3>' + esc(t('customer_info')) + '</h3>' +
     '<div class="field"><label>' + esc(t('name')) + ' <span class="req">*</span></label><input id="coName" type="text" value="' + esc(name) + '"></div>' +
     '<div class="field"><label>' + esc(t('phone')) + ' <span class="req">*</span></label><input id="coPhone" type="tel" value="' + esc(phone) + '" placeholder="09xxxxxxxxx"></div>' +
+    // fix-batch-103: when the customer saved a second phone, two chips let
+    // them pick which number the rider should call — tap fills the field.
+    ((state.user && state.user.phone2) ? '<div class="field"><label>' + esc(t('delivery_phone_pick')) + '</label><div class="chips" id="coPhonePick">' +
+      '<button type="button" class="chip' + (phone === state.user.phone ? ' active' : '') + '" data-cophone="' + esc(state.user.phone) + '">' + esc(t('phone')) + ' · ' + esc(state.user.phone) + '</button>' +
+      '<button type="button" class="chip' + (phone === state.user.phone2 ? ' active' : '') + '" data-cophone="' + esc(state.user.phone2) + '">' + esc(t('phone2')) + ' · ' + esc(state.user.phone2) + '</button>' +
+      '</div></div>' : '') +
     '<div class="field"><label>' + esc(t('address')) + ' <span class="req">*</span></label><textarea id="coAddress" rows="2">' + esc(address) + '</textarea></div>' +
     '<div class="field"><label>' + esc(t('order_note')) + '</label><textarea id="coNote" rows="2" maxlength="200" placeholder="' + esc(t('order_note_placeholder')) + '">' + esc(note) + '</textarea></div>' +
     '</div>' +
@@ -1784,6 +1790,16 @@ function wireCheckout() {
       if (f) f.classList.remove('field-error');
       const err = $('#coError');
       if (err) err.hidden = true;
+    });
+  });
+  // fix-batch-103: second-phone picker — tap a chip to use that number as
+  // the delivery contact; firing 'input' saves it into state.coForm exactly
+  // like typing, so the choice survives leaving checkout.
+  $$('#coPhonePick .chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const el = $('#coPhone');
+      if (el) { el.value = chip.dataset.cophone || ''; el.dispatchEvent(new Event('input', { bubbles: true })); }
+      $$('#coPhonePick .chip').forEach((x) => x.classList.toggle('active', x === chip));
     });
   });
   $$('input[name="delivery"]').forEach((r) => {
@@ -2426,8 +2442,10 @@ function renderAccount() {
     '<div class="checkout-card acct-card">' +
     '<div class="kv-row"><span>' + esc(t('name')) + '</span><strong>' + esc(u.name || '') + '</strong></div>' +
     '<div class="kv-row"><span>' + esc(t('phone')) + '</span><strong>' + esc(u.phone || '') + '</strong></div>' +
+    '<div class="kv-row"><span>' + esc(t('phone2')) + '</span><strong>' + esc(u.phone2 || '—') + '</strong></div>' +
     '<div class="kv-row"><span>Email</span><strong>' + esc(u.email || '—') + '</strong></div>' +
     '<div class="field" style="margin-top:12px"><label>Email (' + esc(t('email_optional')) + ')</label><input id="acctEmail" type="email" value="' + esc(u.email || '') + '" placeholder="example@gmail.com"></div>' +
+    '<div class="field" style="margin-top:12px"><label>' + esc(t('phone2')) + '</label><input id="acctPhone2" type="tel" value="' + esc(u.phone2 || '') + '" placeholder="09xxxxxxxxx"><div class="hint">' + esc(t('phone2_hint')) + '</div></div>' +
     '<div class="field" style="margin-top:12px"><label>' + esc(t('address')) + '</label><textarea id="acctAddress" rows="4" placeholder="' + esc(t('address_placeholder')) + '">' + esc(u.address || '') + '</textarea></div>' +
     '<div id="acctEmailMsg" class="error-text" hidden></div>' +
     '<button class="btn btn-outline" type="button" id="acctEmailBtn">' + esc(t('save')) + '</button>' +
@@ -2448,7 +2466,7 @@ function renderAccount() {
     '</div>';
   $('#accountOrdersBtn').addEventListener('click', () => showView('orders'));
   $('#accountLogoutBtn').addEventListener('click', () => { if (window.confirm(t('logout') + '?')) logout(); });
-  $('#acctEmailBtn').addEventListener('click', saveAccountEmail);
+  $('#acctEmailBtn').addEventListener('click', saveAccount);
   $('#pwChangeBtn').addEventListener('click', changePassword);
   loadVipCard();
 }
@@ -2641,7 +2659,7 @@ async function loadVipCard() {
   const scanBtn = $('#vipScanOpenBtn');
   if (scanBtn) scanBtn.addEventListener('click', toggleScanPanel);
 }
-async function saveAccountEmail() {
+async function saveAccount() {
   const msg = $('#acctEmailMsg');
   msg.hidden = true;
   const email = ($('#acctEmail').value || '').trim();
@@ -2669,6 +2687,20 @@ async function saveAccountEmail() {
     const code = e.data && e.data.error;
     msg.style.color = '';
     msg.textContent = code === 'invalid_address' ? t('invalid_address') : t('error_load');
+    msg.hidden = false;
+    btn.disabled = false;
+    return;
+  }
+  // fix-batch-103: second phone, same one-tap flow — a failure here leaves
+  // the email + address already saved, so the message names the phone only.
+  try {
+    const phone2 = ($('#acctPhone2') ? ($('#acctPhone2').value || '').trim() : '');
+    const res3 = await api('/me/phone2', { method: 'POST', body: JSON.stringify({ phone2 }), idempotent: true });
+    state.user = res3.user || state.user;
+  } catch (e) {
+    const code = e.data && e.data.error;
+    msg.style.color = '';
+    msg.textContent = code === 'phone2_registered' ? t('phone2_registered') : code === 'phone2_same_as_primary' ? t('phone2_same_as_primary') : code === 'invalid_phone' ? t('invalid_phone') : t('error_load');
     msg.hidden = false;
     btn.disabled = false;
     return;
@@ -3927,6 +3959,8 @@ async function loadMgUsers(reset) {
     if (!mgUsers.items.length) { wrap.innerHTML = '<div class="empty">' + esc(t('no_users')) + '</div>'; return; }
     wrap.innerHTML = mgUsers.items.map((u) =>
       '<div class="mg-card" style="margin-bottom:10px"><div class="kv-row"><span><strong>' + esc(u.name || '') + '</strong> <button type="button" class="btn btn-outline btn-sm" data-mgname="' + esc(u.phone) + '" title="' + esc(t('edit_name')) + '">✏️</button> — <a href="tel:' + esc(u.phone) + '" style="color:inherit">' + esc(u.phone) + '</a></span><span>' + esc(t('orders')) + ': ' + (u.orders_count || 0) + '</span></div>' +
+      // fix-batch-103: second phone, tappable like the primary.
+      (u.phone2 ? '<div style="font-size:13px;color:var(--muted);margin-top:2px">' + esc(t('phone2')) + ': <a href="tel:' + esc(u.phone2) + '" style="color:inherit">' + esc(u.phone2) + '</a></div>' : '') +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">' +
       (u.is_owner ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('owner')) + '</span>' : '') +
       (u.is_manager && !u.is_owner ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('manager')) + '</span>' : '') +
