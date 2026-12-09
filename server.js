@@ -46,6 +46,22 @@ const OFFICIAL_BRANDS = ['COSRX', 'ANUA', 'KUNDAL', 'P.CALM', 'BEBREEZE'];
 // large". The client now compresses the screenshot first (downscaleImage,
 // max 1280px) — this 10mb is only a safety net, never the real fix.
 app.use(express.json({ limit: '10mb' }));
+
+// Staging banner (phase 2): shown ONLY when STAGING=1. The shop is a
+// static SPA (public/index.html served by express.static below), so the
+// banner is injected into the served HTML here instead of editing the
+// static file. This route is registered before the static middleware on
+// purpose — express.static would otherwise serve index.html for '/'
+// before any route runs. When STAGING is not '1', nothing is registered
+// and serving is exactly as before.
+const STAGING_BANNER = '<div style="background:#f59e0b;color:#1f2937;text-align:center;font-weight:700;padding:8px 12px;font-size:14px;">STAGING — စမ်းသပ်ရန်သာ · test only — အမှန်တကယ် ရောင်းချခြင်း မဟုတ်ပါ</div>';
+if (process.env.STAGING === '1') {
+  app.get('/', (_req, res) => {
+    const index = path.join(__dirname, 'public', 'index.html');
+    if (!fs.existsSync(index)) return res.status(503).json({ error: 'frontend_not_built_yet', api: '/api/health' });
+    return res.send(fs.readFileSync(index, 'utf8').replace('<body>', `<body>\n${STAGING_BANNER}`));
+  });
+}
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------- helpers ----------
@@ -561,6 +577,86 @@ async function optionalAuth(req, _res, next) {
 // ---------- public API ----------
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
+
+// ---------- POS sync (phase 2): POS → website product sync ----------
+// Auth is a shared service secret (POS_SYNC_SECRET env var, never in
+// code), NOT a manager token — so these routes live outside /api/manage.
+// If the env var is unset, sync is not configured and everything is
+// rejected with 503. Missing/wrong secret → 401.
+function posSyncAuth(req, res, next) {
+  const secret = process.env.POS_SYNC_SECRET;
+  if (!secret) return res.status(503).json({ ok: false, error: 'sync_not_configured' });
+  const supplied = req.get('X-POS-Sync-Secret') || '';
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(secret);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ ok: false, error: 'unauthorized' });
+  }
+  return next();
+}
+
+// POS pushes product price / stock / pause by SKU (one item per POS
+// product-option). Matches the website product by top-level sku, or the
+// option by options[].sku. Updates ONLY price, in_stock, paused —
+// sale_price and stock quantities are NEVER touched (website-managed /
+// POS-internal). Unknown SKUs are skipped, never created; a bad item
+// never fails the whole batch. Idempotent: only products whose values
+// actually changed are written, so re-sending the same payload is a no-op.
+app.post('/api/pos-sync/products', posSyncAuth, async (req, res, next) => {
+  try {
+    const items = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+    const products = await store.listProducts();
+    const bySku = new Map();
+    for (const p of products) {
+      if (p.deleted) continue; // deleted products never reach the catalog
+      if (p.sku) bySku.set(String(p.sku), { product: p, option: null });
+      for (const o of (p.options || [])) {
+        if (o && o.sku) bySku.set(String(o.sku), { product: p, option: o });
+      }
+    }
+    const updated = [];
+    const skipped = [];
+    const errors = [];
+    const seen = new Set();
+    for (const item of items) {
+      const sku = String((item && item.sku) || '').trim();
+      if (!sku) { errors.push({ sku, error: 'missing_sku' }); continue; }
+      const hit = bySku.get(sku);
+      if (!hit) {
+        if (!seen.has(sku)) skipped.push(sku);
+        seen.add(sku);
+        continue;
+      }
+      if (typeof item.price !== 'number' || !Number.isFinite(item.price) || item.price < 0) {
+        errors.push({ sku, error: 'invalid_price' });
+        continue;
+      }
+      if ((item.in_stock !== undefined && typeof item.in_stock !== 'boolean')
+        || (item.paused !== undefined && typeof item.paused !== 'boolean')) {
+        errors.push({ sku, error: 'invalid_flag' });
+        continue;
+      }
+      const target = hit.option || hit.product;
+      let changed = false;
+      if (target.price !== item.price) { target.price = item.price; changed = true; }
+      if (item.in_stock !== undefined && target.in_stock !== item.in_stock) { target.in_stock = item.in_stock; changed = true; }
+      if (item.paused !== undefined && target.paused !== item.paused) { target.paused = item.paused; changed = true; }
+      if (changed) await store.saveProduct(hit.product);
+      if (!seen.has(sku)) updated.push(sku);
+      seen.add(sku);
+    }
+    console.log(`[pos-sync] products: ${updated.length} updated, ${skipped.length} skipped, ${errors.length} errors`);
+    return res.json({ ok: true, updated, skipped, errors });
+  } catch (err) { return next(err); }
+});
+
+// Pairing health check for the POS side (same secret auth).
+app.get('/api/pos-sync/status', posSyncAuth, async (req, res, next) => {
+  try {
+    const products = (await store.listProducts()).filter(notDeleted);
+    return res.json({ ok: true, sync_enabled: true, products: products.length });
+  } catch (err) { return next(err); }
+});
 
 app.get('/api/products', async (req, res, next) => {
   try {
