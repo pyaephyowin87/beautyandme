@@ -39,7 +39,7 @@ services:
 
 databases:
   - name: beauty-and-me-db
-    plan: free
+    plan: 0.1c-256mb
 
   - name: beauty-and-me-db-staging
     plan: free
