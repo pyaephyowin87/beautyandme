@@ -1707,6 +1707,29 @@ app.get('/api/vip', authMiddleware, async (req, res, next) => {
     });
   } catch (err) { return next(err); }
 });
+// fb110 (Pyae 2026-12-10): the customer may set their OWN birthday,
+// but ONLY once — active VIP, no birthday yet. A wrong entry cannot be
+// fixed by the customer (the UI warns this + confirms the date first;
+// owner/manager can still correct it). A changeable birthday would let
+// the +3% birthday extra be farmed every month, so the server enforces
+// once-only and every set is logged for owner audit.
+app.post('/api/vip/birthday', authMiddleware, async (req, res, next) => {
+  try {
+    const user = await store.getUserByPhone(normalizePhone(req.user.phone));
+    if (!user) return res.status(404).json({ error: 'user_not_found' });
+    if (!isVipActive(user)) return res.status(400).json({ error: 'not_vip' });
+    if (user.vip_birthday) return res.status(403).json({ error: 'birthday_already_set' });
+    const v = String(((req.body || {}).vip_birthday) || '').trim();
+    const m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const d = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+    const yangonToday = new Date(Date.now() + YANGON_OFFSET_MS).toISOString().slice(0, 10);
+    if (!m || !d || Number.isNaN(d.getTime()) || d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3] || +m[1] < 1900 || v > yangonToday) return res.status(400).json({ error: 'invalid_birthday' });
+    user.vip_birthday = v;
+    await store.saveUser(user);
+    await logActivity(req, 'vip_birthday_update', 'user', user.phone, `${user.name || user.phone} — birthday ${v} (customer self-set)`);
+    return res.json({ vip_birthday: user.vip_birthday });
+  } catch (err) { return next(err); }
+});
 // VIP discount preview for the cart: same math as at order time, resolved
 // against server-side prices (option price when an option is given).
 app.post('/api/vip/preview', authMiddleware, async (req, res, next) => {
