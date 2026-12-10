@@ -1219,6 +1219,23 @@ function appLinkUrl(kind) {
   return state.shopInfo.app_links[kind] || '';
 }
 
+// fb116 (Apple Guideline 2.3.10): the App Store reviewer saw the footer
+// "Google Play" button inside the iOS app and rejected v1.0 build 5.
+// Inside the Capacitor iOS app there is no other store, so hide the whole
+// footer store-button row there. The App Store button is dead inside the
+// iOS app too: app_store_url is blank, so it would only toast
+// "coming soon" while the reviewer is already in the App Store app.
+// Web browsers and the Android app are untouched — both buttons stay.
+function isIOSApp() {
+  const cap = window.Capacitor;
+  return !!(cap && cap.getPlatform && cap.getPlatform() === 'ios');
+}
+function hideStoreButtonsOnIOSApp() {
+  if (!isIOSApp()) return;
+  const fa = document.querySelector('.footer-apps');
+  if (fa) fa.hidden = true;
+}
+
 // Open the Beauty & Me Page chat in the Messenger APP when it is installed.
 // A plain m.me link opens messenger.com inside an in-app browser (Muse,
 // Facebook, ...) instead of the app, because those webviews do not hand
@@ -5848,6 +5865,7 @@ function wire() {
   $('#checkoutBtn').addEventListener('click', () => { if (state.cart.length) openCheckout(); });
   $('#playStoreBtn').addEventListener('click', () => onAppButton('play_store_url'));
   $('#appStoreBtn').addEventListener('click', () => onAppButton('app_store_url'));
+  hideStoreButtonsOnIOSApp(); // fb116: no store buttons inside the iOS app
   // Messenger links (floating button + footer): try the Messenger app first,
   // fall back to the web link if the app is not installed.
   ['#msgFabLink', '#messengerLink'].forEach((sel) => { const el = $(sel); if (el) el.addEventListener('click', openMessenger); });
