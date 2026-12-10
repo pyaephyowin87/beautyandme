@@ -281,6 +281,10 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .drawer{
   position:fixed; top:0; right:0; bottom:0; width:min(420px,92vw); z-index:51;
   background:#fff; display:flex; flex-direction:column; box-shadow:-4px 0 24px rgba(0,0,0,.2);
+  /* fb105: with contentInset 'never' (build 3) the WebView runs under the
+     iOS status bar, so the drawer-head (title + close) sat under it and
+     looked missing. Push the whole drawer below the status bar. */
+  padding-top:env(safe-area-inset-top);
 }
 /* Tablet / desktop: the drawer was phone-width (420px), so on a wide screen
    it looked like a narrow side panel that "doesn't show fully". Widen it. */
