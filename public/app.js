@@ -212,7 +212,7 @@ const I18N = {
     devices_title: 'Device များ', devices_none: 'Device မရှိသေးပါ — staff တွေ app ကနေ အရင် login ဝင်ဖို့ လိုပါတယ်',
     devices_test: 'Test push ပို့မယ်', devices_testing: 'ပို့နေပါတယ်…',
     devices_test_ok: 'Test push ပို့ပြီးပါပြီ', devices_test_fail: 'Test push ပို့မရပါ',
-    devices_status: 'Push အခြေအနေ',
+    devices_status: 'Push အခြေအနေ', devices_this_device: 'ဒီဖုန်း',
     devices_status_ok: 'Push ချိတ်ပြီးပါပြီ', devices_status_unknown: 'မစစ်ရသေးပါ — Test push နှိပ်ပြီး စစ်ပါ',
     devices_reason_not_configured: 'Push မချိတ်ရသေးပါ — service-account key မရှိပါ (Render env FIREBASE_SERVICE_ACCOUNT)',
     devices_reason_invalid_config: 'Push key မမှန်ပါ — Render env ထဲက service-account JSON စစ်ပါ',
@@ -468,7 +468,7 @@ const I18N = {
     devices_title: 'Devices', devices_none: 'No devices yet — staff need to log in from the app first',
     devices_test: 'Send test push', devices_testing: 'Sending…',
     devices_test_ok: 'Test push sent', devices_test_fail: 'Test push failed',
-    devices_status: 'Push status',
+    devices_status: 'Push status', devices_this_device: 'This device',
     devices_status_ok: 'Push is set up', devices_status_unknown: 'Not checked yet — send a test push',
     devices_reason_not_configured: 'Push is not set up — the service-account key is missing (Render env FIREBASE_SERVICE_ACCOUNT)',
     devices_reason_invalid_config: 'Push key is invalid — check the service-account JSON in Render env',
@@ -5507,17 +5507,51 @@ function wire() {
    Token delivery uses the normal api() (with its auto-retry), and the
    server upserts by token, so re-registering is harmless. */
 let pushRegistered = false;
+/* fb106: push registration used to fail silently — the phone never got a
+   token and nothing said why. Record each step (kept in localStorage so
+   Manage → Devices can show it on the same device) without ever changing
+   shop behaviour: failures still never break the shop. */
+let pushDiag = null;
+function setPushDiag(status, detail) {
+  try {
+    pushDiag = { status: status, detail: detail || '', at: new Date().toISOString(),
+      platform: (window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform()) || '' };
+    localStorage.setItem('bm_push_diag', JSON.stringify(pushDiag));
+  } catch (e) { /* diagnostic only */ }
+}
+function readPushDiag() {
+  if (pushDiag) return pushDiag;
+  try {
+    const raw = localStorage.getItem('bm_push_diag');
+    if (raw) pushDiag = JSON.parse(raw);
+  } catch (e) { /* ignore */ }
+  return pushDiag;
+}
+function pushDiagText(d) {
+  if (!d) return 'Not attempted yet';
+  switch (d.status) {
+    case 'not_app': return 'Not the app (no push plugin)';
+    case 'not_logged_in': return 'Not logged in';
+    case 'permission_denied': return 'Permission not granted' + (d.detail ? ' (' + d.detail + ')' : '');
+    case 'waiting': return 'Waiting for APNs token…';
+    case 'registered': return 'Token received ✓';
+    case 'send_failed': return 'Token received but NOT saved on server';
+    case 'register_error': return 'Registration failed';
+    case 'register_threw': return 'Register call failed';
+    default: return d.status;
+  }
+}
 async function registerPushToken() {
   try {
-    if (pushRegistered || !state.token) return;
+    if (pushRegistered || !state.token) { if (!state.token) setPushDiag('not_logged_in', ''); return; }
     const cap = typeof window !== 'undefined' ? window.Capacitor : null;
     const PN = cap && cap.Plugins && cap.Plugins.PushNotifications;
-    if (!PN) return;
+    if (!PN) { setPushDiag('not_app', ''); return; }
     const platform = (cap.getPlatform && cap.getPlatform()) || 'android';
     if (platform !== 'android' && platform !== 'ios') return;
     pushRegistered = true; // one registration attempt per page load
     const perm = await PN.requestPermissions();
-    if (!perm || perm.receive !== 'granted') return;
+    if (!perm || perm.receive !== 'granted') { setPushDiag('permission_denied', perm && perm.receive ? String(perm.receive) : ''); return; }
     // Foreground + tap handlers (fix-batch-31): added once per page load,
     // next to the token registration, so a push that arrives while the
     // app is open (or is tapped from the system tray) is never lost.
@@ -5529,12 +5563,24 @@ async function registerPushToken() {
     PN.addListener('registration', async (reg) => {
       try {
         if (reg && reg.value) {
+          setPushDiag('registered', 'token ' + String(reg.value).slice(0, 8) + '…' + String(reg.value).slice(-4));
           await api('/devices/register', { method: 'POST', body: JSON.stringify({ token: reg.value, platform }), idempotent: true });
+        } else {
+          setPushDiag('register_error', 'empty token from APNs');
         }
-      } catch (e) { /* token delivery must never break the shop */ }
+      } catch (e) { /* token delivery must never break the shop */
+        setPushDiag('send_failed', e && e.message ? String(e.message).slice(0, 120) : '');
+      }
     });
-    PN.addListener('registrationError', () => {});
-    await PN.register();
+    PN.addListener('registrationError', (err) => {
+      setPushDiag('register_error', err && (err.message || err.error) ? String(err.message || err.error).slice(0, 160) : 'no detail from iOS');
+    });
+    try {
+      await PN.register();
+      setPushDiag('waiting', 'asked iOS for a token');
+    } catch (e) {
+      setPushDiag('register_threw', e && e.message ? String(e.message).slice(0, 160) : '');
+    }
   } catch (e) { /* push unavailable — shop works exactly as before */ }
 }
 
@@ -5736,8 +5782,14 @@ async function renderManageDevices(body) {
       : data.push_status === 'not_configured' ? 'devices_reason_not_configured'
       : (data.push_status === 'invalid_config' || data.push_status === 'init_failed') ? 'devices_reason_invalid_config'
       : 'devices_status_unknown';
+    const diag = readPushDiag();
+    const diagHtml = diag
+      ? '<div class="line"><span>' + esc(t('devices_this_device')) + '</span><strong>' + esc((diag.platform ? diag.platform + ' — ' : '') + pushDiagText(diag)) + '</strong></div>' +
+        (diag.detail ? '<div class="meta-line">' + esc(diag.detail) + (diag.at ? ' · ' + esc(fmtDate(diag.at)) : '') + '</div>' : '')
+      : '<div class="line"><span>' + esc(t('devices_this_device')) + '</span><strong>Not attempted yet</strong></div>';
     wrap.innerHTML =
       '<div class="line"><span>' + esc(t('devices_status')) + '</span><strong>' + esc(t(statusKey)) + '</strong></div>' +
+      diagHtml +
       '<div style="margin:12px 0"><button class="btn btn-primary" type="button" id="mgTestPushBtn">' + esc(t('devices_test')) + '</button></div>' +
       '<div id="mgTestPushResult" class="meta-line"></div>' +
       (devices.length
