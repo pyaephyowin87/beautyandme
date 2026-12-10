@@ -5778,7 +5778,13 @@ async function renderManageDevices(body) {
   body.innerHTML = '<div class="mg-card"><h3>' + esc(t('devices_title')) + '</h3><div id="mgDevicesWrap"><div class="loading">' + esc(t('loading')) + '</div></div></div>';
   try {
     const data = await api('/manage/devices');
-    const devices = data.devices || [];
+    // fb108: newest first — a just-registered device (e.g. the iOS row
+    // after a rebuild) sits on top instead of at the bottom of the list.
+    const devices = (data.devices || []).slice().sort((a, b) => {
+      const ta = new Date((a && (a.last_seen || a.created_at)) || 0).getTime() || 0;
+      const tb = new Date((b && (b.last_seen || b.created_at)) || 0).getTime() || 0;
+      return tb - ta;
+    });
     const wrap = $('#mgDevicesWrap');
     const statusKey = data.push_status === 'configured' ? 'devices_status_ok'
       : data.push_status === 'not_configured' ? 'devices_reason_not_configured'
