@@ -301,6 +301,38 @@ function medicubeTierFor(items) {
   return { qty, pct, base, discount: Math.round((base * pct) / 100) };
 }
 
+// fb112: Revlon lipstick bundle (BAM Promotion group, Swe Swe 2026-12-10,
+// Pyae approved 2026-12-10 17:07): 10 named Revlon Liptick products
+// (9 shades + Lip Conditioner), all 19,500 Ks. 1 stick = full price;
+// 2+ sticks (any mix, 2x same shade counts as 2) = 15,000 each, i.e.
+// 4,500 off per unit. Explicit product-ID allowlist — other Revlon
+// products (e.g. the out-of-stock shades) never get it. Like Medicube
+// lines, a Revlon bundle line never also takes a VIP discount or a
+// non-stackable coupon (see vipDiscountFor and couponItemEligible below).
+const REVLON_BUNDLE_IDS = new Set([
+  'revlon-liptick-cr-me-130-rose-velvet',
+  'revlon-liptick-cr-me-240-sandalwood-beige',
+  'revlon-liptick-cr-me-445-teak-rose',
+  'revlon-liptick-cr-me-535-rum-raisin',
+  'revlon-liptick-cr-me-580-baby-berry',
+  'revlon-liptick-cr-me-650-mulled-wine',
+  'revlon-liptick-matte-003-mauve-it-over',
+  'revlon-liptick-matte-006-really-red',
+  'revlon-liptick-matte-009-fabulous-fig',
+  'revlon-liptick-moisturizing-lip-conditioner',
+]);
+const REVLON_BUNDLE_UNIT_DISCOUNT = 4500;
+function isRevlonBundle(p) { return !!p && REVLON_BUNDLE_IDS.has(p.id); }
+function revlonBundleFor(items) {
+  let qty = 0;
+  for (const it of items || []) {
+    if (!it.product || !isRevlonBundle(it.product)) continue;
+    qty += Number(it.qty) || 0;
+  }
+  if (qty < 2) return { qty, discount: 0 };
+  return { qty, discount: qty * REVLON_BUNDLE_UNIT_DISCOUNT };
+}
+
 function maskSecret(value) {
   if (!value) return null;
   const s = String(value);
@@ -1124,7 +1156,7 @@ function couponItemEligible(coupon, product, isSale) {
   // Intensive line at full price still counts. Callers pass the resolved
   // is_sale; without it, fall back to the product-level check.
   const onSale = isSale != null ? isSale : isOnSale(product);
-  if (coupon.stackable === false && (onSale || isMedicube(product))) return false;
+  if (coupon.stackable === false && (onSale || isMedicube(product) || isRevlonBundle(product))) return false;
   return true;
 }
 function couponCustomerEligible(coupon, phone) {
@@ -1256,6 +1288,7 @@ function vipDiscountFor(user, items, settings, nowMs, birthdayUsed) {
     // fb111: per-line sale check (see couponItemEligible).
     if (it.is_sale != null ? it.is_sale : isOnSale(p)) continue;
     if (isMedicube(p)) continue; // fb100: always tier-discounted
+    if (isRevlonBundle(p)) continue; // fb112: always bundle-discounted
     base += it.unit_price * it.qty;
   }
   if (base <= 0) return { discount: 0, base: 0, pct: 0, birthday_bonus: false };
@@ -1831,6 +1864,28 @@ app.post('/api/promo/medicube-preview', async (req, res, next) => {
   } catch (err) { return next(err); }
 });
 
+// fb112: Revlon bundle preview for the cart — public, no login (the promo
+// is for everyone, guest or member). Same item resolution as the Medicube
+// preview; order placement re-computes it server-side and never trusts
+// this preview.
+app.post('/api/promo/revlon-preview', async (req, res, next) => {
+  try {
+    const items = (req.body || {}).items;
+    const resolved = [];
+    if (Array.isArray(items)) {
+      for (const it of items) {
+        const product = await store.getProduct(it.product_id);
+        if (!product || product.deleted) continue;
+        // fb111: per-option sale prices included (see coupon preview).
+        const unitPrice = effectiveUnitPrice(product, it.option_label);
+        if (unitPrice == null) continue;
+        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label) });
+      }
+    }
+    return res.json(revlonBundleFor(resolved));
+  } catch (err) { return next(err); }
+});
+
 // VIP settings (Manage → VIP Settings, owner only — fix-batch-80: managers
 // no longer see the VIP tab or grant VIP). The tiers and thresholds change
 // often, so the admin edits them here instead of asking for a code change.
@@ -2209,6 +2264,9 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     // fb100: Medicube tier discount — automatic, on Medicube lines only.
     const tier = medicubeTierFor(calcItems);
     const promoDiscount = tier.discount;
+    // fb112: Revlon bundle discount — automatic, on the 10 named products only.
+    const revlon = revlonBundleFor(calcItems);
+    const revlonDiscount = revlon.discount;
 
     // Daily Check-in coupons (fix-batch-93): fixed 1,000 Ks each, stacking
     // with each other AND with the VIP discount or one regular coupon —
@@ -2237,7 +2295,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
         const cc = await store.getCoupon(code);
         if (!cc || cc.checkin !== true) return res.status(400).json({ error: 'invalid_checkin_coupon' });
         if (await couponRefusalReason(cc, custPhone)) return res.status(400).json({ error: 'invalid_checkin_coupon' });
-        const room = subtotal - discount - vipDiscount - promoDiscount - checkinDiscount;
+        const room = subtotal - discount - vipDiscount - promoDiscount - revlonDiscount - checkinDiscount;
         const d = Math.min(Number(cc.value) || 0, Math.max(0, room));
         if (d <= 0) return res.status(400).json({ error: 'invalid_checkin_coupon' });
         checkinDiscount += d;
@@ -2250,7 +2308,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     const deliveryFee = DELIVERY_FEES[deliveryMethod];
     // Delivery fee is NEVER added to the total — customer pays the courier
     // on delivery (or picks up in store).
-    const total = Math.max(0, subtotal - discount - vipDiscount - promoDiscount - checkinDiscount);
+    const total = Math.max(0, subtotal - discount - vipDiscount - promoDiscount - revlonDiscount - checkinDiscount);
 
     // Order id: BM-YYYYMMDD-NNNN (fix-batch-89: sequential per-day).
     const now = new Date();
@@ -2282,6 +2340,8 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
       promo_discount: promoDiscount,
       promo_pct: tier.pct,
       promo_qty: tier.qty,
+      revlon_discount: revlonDiscount,
+      revlon_qty: revlon.qty,
       total,
       delivery_fee: deliveryFee,
       delivery_note: deliveryNote(deliveryMethod, deliveryFee),
@@ -2362,6 +2422,7 @@ app.post('/api/manage/orders/preview', authMiddleware, managerMiddleware, async 
     const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i], is_sale: isLineOnSale(resolved.loadedProducts[i], oi.option_label) }));
     const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
     const tier = medicubeTierFor(calcItems); // fb100
+    const revlon = revlonBundleFor(calcItems); // fb112
     let deliveryMethod = body.delivery_method;
     if (deliveryMethod === 'outside_yangon') deliveryMethod = 'outside';
     const deliveryFee = deliveryMethod && Object.prototype.hasOwnProperty.call(DELIVERY_FEES, deliveryMethod)
@@ -2374,7 +2435,9 @@ app.post('/api/manage/orders/preview', authMiddleware, managerMiddleware, async 
       promo_discount: tier.discount,
       promo_pct: tier.pct,
       promo_qty: tier.qty,
-      total: resolved.subtotal - vip.discount - tier.discount,
+      revlon_discount: revlon.discount,
+      revlon_qty: revlon.qty,
+      total: resolved.subtotal - vip.discount - tier.discount - revlon.discount,
       delivery_fee: deliveryFee,
     });
   } catch (err) { return next(err); }
@@ -2445,10 +2508,11 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
     const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i], is_sale: isLineOnSale(resolved.loadedProducts[i], oi.option_label) }));
     const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
     const tier = medicubeTierFor(calcItems); // fb100
+    const revlon = revlonBundleFor(calcItems); // fb112
     const deliveryFee = DELIVERY_FEES[deliveryMethod];
     // Delivery fee is NEVER added to the total — customer pays the
     // courier on delivery (or picks up in store).
-    const total = resolved.subtotal - vip.discount - tier.discount;
+    const total = resolved.subtotal - vip.discount - tier.discount - revlon.discount;
     const now = new Date();
     const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
     const orderId = await nextVoucherNumber(ymd);
@@ -2464,6 +2528,8 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
       promo_discount: tier.discount,
       promo_pct: tier.pct,
       promo_qty: tier.qty,
+      revlon_discount: revlon.discount,
+      revlon_qty: revlon.qty,
       total,
       delivery_fee: deliveryFee,
       delivery_note: deliveryNote(deliveryMethod, deliveryFee),
@@ -3124,8 +3190,9 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
       order.vip_birthday_month = v.birthday_bonus ? vipBirthdayMonthKey() : null;
     }
     const oldTotal = order.total;
-    // fb100: re-apply the Medicube tier discount on the edited items.
+    // fb100/fb112: re-apply the Medicube tier and Revlon bundle discounts on the edited items.
     const tierEdit = medicubeTierFor(calcItemsEdit);
+    const revlonEdit = revlonBundleFor(calcItemsEdit); // fb112
     // Website stock: move it by the quantity delta per line.
     if (order.stock_adjusted && !order.stock_returned) {
       const deltas = [];
@@ -3150,10 +3217,12 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
     order.promo_discount = tierEdit.discount;
     order.promo_pct = tierEdit.pct;
     order.promo_qty = tierEdit.qty;
+    order.revlon_discount = revlonEdit.discount;
+    order.revlon_qty = revlonEdit.qty;
     // fix-batch-93: keep the check-in discount — it was earned at order
     // time and stays, even when items change. Clamped so the total can
     // never go below 0 if the new subtotal shrank under it.
-    order.total = Math.max(0, subtotal - discount - vipDiscount - tierEdit.discount - (order.checkin_discount || 0));
+    order.total = Math.max(0, subtotal - discount - vipDiscount - tierEdit.discount - revlonEdit.discount - (order.checkin_discount || 0));
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
     // Change summary for the activity log.
@@ -3203,13 +3272,16 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
       order.vip_pct = v.pct;
       order.vip_birthday_bonus = !!v.birthday_bonus;
       order.vip_birthday_month = v.birthday_bonus ? vipBirthdayMonthKey() : null;
-      // fb100: the Medicube tier discount stays — it is automatic, not a coupon.
+      // fb100/fb112: the Medicube tier and Revlon bundle discounts stay — they are automatic, not coupons.
       const tierRm = medicubeTierFor(vCalcItems);
+      const revlonRm = revlonBundleFor(vCalcItems); // fb112
       order.promo_discount = tierRm.discount;
       order.promo_pct = tierRm.pct;
       order.promo_qty = tierRm.qty;
+      order.revlon_discount = revlonRm.discount;
+      order.revlon_qty = revlonRm.qty;
       // fix-batch-93: keep the check-in discount (see item edit above).
-      order.total = Math.max(0, order.subtotal - order.vip_discount - tierRm.discount - (order.checkin_discount || 0));
+      order.total = Math.max(0, order.subtotal - order.vip_discount - tierRm.discount - revlonRm.discount - (order.checkin_discount || 0));
       order.updated_at = new Date().toISOString();
       await store.saveOrder(order);
       await logActivity(req, 'order_coupon', 'order', order.id, `coupon removed — total: ${oldTotal} → ${order.total} Ks`);
@@ -3236,13 +3308,16 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
     order.vip_pct = 0;
     order.vip_birthday_bonus = false;
     order.vip_birthday_month = null;
-    // fb100: the Medicube tier discount stays — it is automatic, not a coupon.
+    // fb100/fb112: the Medicube tier and Revlon bundle discounts stay — they are automatic, not coupons.
     const tierAp = medicubeTierFor(calcItems);
+    const revlonAp = revlonBundleFor(calcItems); // fb112
     order.promo_discount = tierAp.discount;
     order.promo_pct = tierAp.pct;
     order.promo_qty = tierAp.qty;
+    order.revlon_discount = revlonAp.discount;
+    order.revlon_qty = revlonAp.qty;
     // fix-batch-93: keep the check-in discount (see item edit above).
-    order.total = Math.max(0, order.subtotal - discount - tierAp.discount - (order.checkin_discount || 0));
+    order.total = Math.max(0, order.subtotal - discount - tierAp.discount - revlonAp.discount - (order.checkin_discount || 0));
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
     await logActivity(req, 'order_coupon', 'order', order.id, `coupon ${coupon.code} applied — discount ${discount} Ks, total: ${oldTotal} → ${order.total} Ks`);
