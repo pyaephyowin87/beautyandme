@@ -676,7 +676,29 @@ function unitPrice(p) {
   if (p.sale_price != null && p.sale_price !== '') return Number(p.sale_price);
   return Number(p.price);
 }
-function optionPrice(opt) { return Number(opt.price); }
+// fb111: an option's own sale price (set and below its price), else null.
+function optionSalePrice(opt) {
+  if (!opt || opt.sale_price == null || opt.sale_price === '') return null;
+  const s = Number(opt.sale_price);
+  return Number.isFinite(s) && s >= 0 && s < Number(opt.price) ? s : null;
+}
+// fb111: the price a customer actually pays for an option — its sale
+// price when set, else its price. addToCart, the card, the detail page
+// and the sticky bar all read through here, so a per-option sale shows
+// (and charges) everywhere at once.
+function optionPrice(opt) {
+  const s = optionSalePrice(opt);
+  return s != null ? s : Number(opt.price);
+}
+// fb111: where an old product-level sale price shows in the catalog
+// table — on the cheapest option, and only while no option carries its
+// own sale price. Saving any option sale persists the prefilled value
+// (the save sends the full map) and clears the product-level value.
+function optionSalePrefillIdx(p) {
+  if (!p.options || !p.options.length || p.sale_price == null) return -1;
+  if (p.options.some((o) => o.sale_price != null)) return -1;
+  return p.options.findIndex((o) => Number(o.price) === Number(p.price));
+}
 function displayPrice(p) {
   if (p.options && p.options.length) return Math.min.apply(null, p.options.map(optionPrice));
   return unitPrice(p);
@@ -1091,19 +1113,26 @@ function cardHTML(p) {
   const selOpt = cardSelOpt(p);
   const price = displayPrice(p);
   state.cardProducts[p.id] = p; // fb96: keep for stepper repaints
-  // Sale prices do not apply to option lines at checkout (options always pay
-  // their option price), so option products never show a sale badge/strike.
-  const hasSale = !hasOpts && p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
-  const salePct = hasSale ? Math.round((1 - Number(p.sale_price) / Number(p.price)) * 100) : 0;
+  // fb111: per-option sale prices — the badge/strike follow the SELECTED
+  // option (a Mild sale shows while Mild is picked, not while Intensive
+  // is). A product with any option on sale (or the fb99 flag case) still
+  // gets a plain Sale badge.
+  const selSale = hasOpts ? optionSalePrice(selOpt) : null;
+  const hasSale = hasOpts
+    ? selSale != null
+    : (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price));
+  const salePct = hasSale ? Math.round((1 - (hasOpts ? selSale : Number(p.sale_price)) / (hasOpts ? Number(selOpt.price) : Number(p.price))) * 100) : 0;
   // fb99: a Sale ★ product with a sale price set but no computable % (its
   // discount lives in an option price, e.g. Cleansing Oil 20 ml) still gets a
   // plain Sale badge so customers can see it is on sale.
-  const hasSaleFlag = !hasSale && p.sale_featured && p.sale_price != null && p.sale_price !== '';
+  const hasSaleFlag = !hasSale && ((hasOpts && p.options.some((o) => optionSalePrice(o) != null)) || (p.sale_featured && p.sale_price != null && p.sale_price !== ''));
   const img = p.image_url
     ? '<img src="' + esc(p.image_url) + '" alt="' + esc(p.name) + '" loading="lazy" onerror="imgFallback(this)">'
     : '<span class="img-placeholder">' + esc(t('no_image')) + '</span>';
   const priceHTML = hasOpts
-    ? '<span class="price-now">' + fmt(optionPrice(selOpt)) + '</span>'
+    ? (selSale != null
+      ? '<span class="was">' + fmt(selOpt.price) + '</span><span class="price-now">' + fmt(selSale) + '</span>'
+      : '<span class="price-now">' + fmt(optionPrice(selOpt)) + '</span>')
     : (hasSale
       ? '<span class="was">' + fmt(p.price) + '</span><span class="price-now">' + fmt(p.sale_price) + '</span>'
       : '<span class="price-now">' + fmt(price) + '</span>');
@@ -1116,7 +1145,7 @@ function cardHTML(p) {
     '<span class="card-brand">' + esc(p.brand || '') + '</span>' +
     '<button type="button" class="card-name" data-open="' + esc(String(p.id)) + '" style="background:none;border:none;padding:0;text-align:left;font:inherit;color:inherit"><span>' + esc(p.name) + '</span></button>' +
     '<span class="card-price" data-cardprice="' + esc(String(p.id)) + '">' + priceHTML + '</span>' +
-    (hasOpts ? '<div class="card-opts">' + p.options.map((o) => '<button type="button" class="chip' + (o.label === selOpt.label ? ' active' : '') + '" data-opt="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" data-price="' + o.price + '"' + (o.in_stock ? '' : ' disabled') + '>' + esc(o.label) + '</button>').join('') + '</div>' : '') +
+    (hasOpts ? '<div class="card-opts">' + p.options.map((o) => '<button type="button" class="chip' + (o.label === selOpt.label ? ' active' : '') + '" data-opt="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" data-price="' + optionPrice(o) + '"' + (o.in_stock ? '' : ' disabled') + '>' + esc(o.label) + '</button>').join('') + '</div>' : '') +
     '<span class="badge ' + (p.in_stock ? 'in' : 'out') + '">' + esc(p.in_stock ? t('in_stock') : t('out_stock')) + '</span>' +
     '<div class="card-action" data-action="' + esc(String(p.id)) + '">' + cardActionHTML(p) + '</div>' +
     '</div></article>';
@@ -1155,11 +1184,32 @@ function paintCardAction(pid) {
 function paintCardActions() { Object.keys(state.cardProducts).forEach((pid) => paintCardAction(pid)); }
 // Card option pick: remember the choice, show its price on the card, and
 // highlight the tapped chip — without re-rendering the grid (keeps scroll).
+// fb111: the sale badge follows the picked option too (price + strike +
+// badge all recomputed from the option object).
 function applyCardOption(card, pid, label, price) {
   state.cardOpt[pid] = label;
-  if (card) {
+  const p = state.cardProducts[pid];
+  if (card && p) {
+    const opt = (p.options || []).find((o) => o.label === label) || null;
+    const sale = opt ? optionSalePrice(opt) : null;
     const pe = card.querySelector('[data-cardprice]');
-    if (pe) pe.innerHTML = '<span class="price-now">' + fmt(price) + '</span>';
+    if (pe) pe.innerHTML = sale != null
+      ? '<span class="was">' + fmt(opt.price) + '</span><span class="price-now">' + fmt(sale) + '</span>'
+      : '<span class="price-now">' + fmt(price) + '</span>';
+    const wrap = card.querySelector('.card-img-wrap');
+    const oldBadge = wrap ? wrap.querySelector('.sale-badge') : null;
+    if (oldBadge) oldBadge.remove();
+    if (wrap && p.options && p.options.length) {
+      let badge = null;
+      if (sale != null) badge = '−' + Math.round((1 - sale / Number(opt.price)) * 100) + '%';
+      else if (p.options.some((o) => optionSalePrice(o) != null) || (p.sale_featured && p.sale_price != null && p.sale_price !== '')) badge = t('sale');
+      if (badge) {
+        const el = document.createElement('span');
+        el.className = 'sale-badge';
+        el.textContent = badge;
+        wrap.appendChild(el);
+      }
+    }
     $$('.chip', card).forEach((c) => c.classList.toggle('active', c.dataset.label === label));
   }
   paintCardAction(pid); // fb96: the stepper follows the newly picked option
@@ -1434,15 +1484,22 @@ function renderDetail() {
     optsHTML = '<div class="field"><label>' + esc(t('select_option')) + '</label><div class="opt-row">' +
       p.options.map((o) =>
         '<button type="button" class="opt-btn' + (state.detailOption === o.label ? ' active' : '') + '" data-opt="' + esc(o.label) + '"' + (o.in_stock ? '' : ' disabled') + '>' +
-        esc(o.label) + ' — ' + fmt(o.price) + '</button>').join('') +
+        esc(o.label) + ' — ' + (optionSalePrice(o) != null ? '<span class="was">' + fmt(o.price) + '</span> ' + fmt(optionSalePrice(o)) : fmt(o.price)) + '</button>').join('') +
       '</div></div>';
   }
   // fb99: same plain-Sale fallback as the card — a Sale ★ product whose
   // discount lives in an option price has no computable %, so show "Sale"
   // without a % instead of no badge at all.
-  const detailSaleBadge = (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price))
-    ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">−' + Math.round((1 - Number(p.sale_price) / Number(p.price)) * 100) + '% ' + esc(t('sale')) + '</span>'
-    : (p.sale_featured && p.sale_price != null && p.sale_price !== '' ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : '');
+  // fb111: the badge follows the SELECTED option (renderDetail re-runs on
+  // every option tap) — a Mild sale shows its % while Mild is picked.
+  const dOpt = selectedOptionObj();
+  const dSale = dOpt ? optionSalePrice(dOpt) : null;
+  const dAnyOptSale = Array.isArray(p.options) && p.options.some((o) => optionSalePrice(o) != null);
+  const dProdSale = p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
+  const dProdPct = dProdSale ? Math.round((1 - Number(p.sale_price) / Number(p.price)) * 100) : 0;
+  const detailSaleBadge = (dSale != null || (!dOpt && dProdSale))
+    ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">−' + (dSale != null ? Math.round((1 - dSale / Number(dOpt.price)) * 100) : dProdPct) + '% ' + esc(t('sale')) + '</span>'
+    : ((dAnyOptSale || (p.sale_featured && p.sale_price != null && p.sale_price !== '')) ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : '');
   $('#detailBody').innerHTML =
     '<div class="card-img">' + img + '</div>' +
     '<div class="detail-brand">' + esc(p.brand || '') + '</div>' +
@@ -1474,8 +1531,10 @@ function renderStickyBar() {
   const price = opt ? optionPrice(opt) : unitPrice(p);
   const available = opt ? opt.in_stock : p.in_stock;
   // No options + a sale price: show the original price struck through.
-  const origPrice = (!p.options || !p.options.length) && p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price)
-    ? Number(p.price) : null;
+  // fb111: strike the original OPTION price too when that option is on sale.
+  const origPrice = opt
+    ? (optionSalePrice(opt) != null ? Number(opt.price) : null)
+    : (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price) ? Number(p.price) : null);
   const inCart = cartQtyFor(p.id, state.detailOption);
   if (inCart > 0) {
     // fb96: this option is already in the cart — show the cart qty stepper
@@ -3337,12 +3396,12 @@ async function mgManualSearchProducts(q) {
     }
     res.innerHTML = list.map((p) => {
       const hasOpts = Array.isArray(p.options) && p.options.length;
-      const price = hasOpts ? Math.min.apply(null, p.options.map((o) => Number(o.price))) : unitPrice(p);
+      const price = hasOpts ? displayPrice(p) : unitPrice(p);
       const off = !p.in_stock;
       return '<div class="mo-prod"><div class="mo-prod-info"><div class="mo-prod-name">' + esc(p.name) + '</div>' +
         '<div class="mo-prod-meta">' + esc(p.brand || '') + ' • ' + fmt(price) + (hasOpts ? ' ~' : '') + (off ? ' • ' + esc(t('out_stock')) : '') + (p.paused ? ' • ' + esc(t('mo_paused_tag')) : '') + '</div>' +
         (hasOpts ? '<select class="mo-opt" data-pid="' + esc(p.id) + '" style="margin-top:6px;padding:8px;border:1.5px solid var(--line);border-radius:8px;max-width:100%">' +
-          p.options.map((o) => '<option value="' + esc(o.label) + '" data-price="' + Number(o.price) + '">' + esc(o.label) + ' — ' + fmt(o.price) + '</option>').join('') + '</select>' : '') +
+          p.options.map((o) => '<option value="' + esc(o.label) + '" data-price="' + optionPrice(o) + '">' + esc(o.label) + ' — ' + fmt(optionPrice(o)) + (optionSalePrice(o) != null ? ' (was ' + fmt(o.price) + ')' : '') + '</option>').join('') + '</select>' : '') +
         '</div>' +
         '<div class="mo-add"><input type="number" class="mo-qty-input" data-pid="' + esc(p.id) + '" value="1" min="1" max="99" style="width:52px;padding:8px;border:1.5px solid var(--line);border-radius:8px">' +
         '<button type="button" class="btn btn-primary" data-mo-add="' + esc(p.id) + '"' + (off ? ' disabled' : '') + '>' + esc(t('mo_add')) + '</button></div></div>';
@@ -3683,11 +3742,11 @@ function renderAdminOrderEdit(o) {
         const items = data.items || [];
         if (!items.length) { res.innerHTML = '<div class="empty">' + esc(t('no_products_found')) + '</div>'; return; }
         res.innerHTML = items.map((p) => '<button type="button" class="order-card" data-addprod="' + esc(String(p.id)) + '" style="text-align:left"><span>' + esc(p.name) + '</span><div class="oc-meta">' + esc(p.brand || '') + ' • ' + fmt(p.price) + '</div>' +
-          (Array.isArray(p.options) && p.options.length ? '<div style="margin-top:6px">' + p.options.map((op) => '<span class="chip" data-addopt="' + esc(String(p.id)) + '" data-optlabel="' + esc(op.label) + '" style="cursor:pointer">' + esc(op.label) + ' — ' + fmt(op.price) + '</span>').join(' ') + '</div>' : '') + '</button>').join('');
+          (Array.isArray(p.options) && p.options.length ? '<div style="margin-top:6px">' + p.options.map((op) => '<span class="chip" data-addopt="' + esc(String(p.id)) + '" data-optlabel="' + esc(op.label) + '" style="cursor:pointer">' + esc(op.label) + ' — ' + (optionSalePrice(op) != null ? '<span class="was">' + fmt(op.price) + '</span> ' + fmt(optionSalePrice(op)) : fmt(op.price)) + '</span>').join(' ') + '</div>' : '') + '</button>').join('');
         $$('[data-addprod]', res).forEach((b) => b.addEventListener('click', () => {
           const prod = items.find((x) => String(x.id) === b.dataset.addprod);
           if (!prod || (Array.isArray(prod.options) && prod.options.length)) return; // option products use their option chips
-          const unit = (prod.sale_price != null && prod.sale_price < prod.price) ? prod.sale_price : prod.price;
+          const unit = unitPrice(prod);
           editItems.push({ product_id: prod.id, product_name: prod.name, option_label: null, qty: 1, unit_price: unit, line_total: unit });
           paint();
         }));
@@ -3696,7 +3755,7 @@ function renderAdminOrderEdit(o) {
           const prod = items.find((x) => String(x.id) === ch.dataset.addopt);
           const opt = prod && (prod.options || []).find((x) => x.label === ch.dataset.optlabel);
           if (!prod || !opt) return;
-          editItems.push({ product_id: prod.id, product_name: prod.name, option_label: opt.label, qty: 1, unit_price: opt.price, line_total: opt.price });
+          editItems.push({ product_id: prod.id, product_name: prod.name, option_label: opt.label, qty: 1, unit_price: optionPrice(opt), line_total: optionPrice(opt) });
           paint();
         }));
       } catch (e) { res.innerHTML = '<div class="error-box">' + esc(t('error_load')) + '</div>'; }
@@ -4613,10 +4672,12 @@ async function openAddProduct() {
   const addOptRow = () => {
     const row = document.createElement('div');
     row.className = 'ap-opt-row';
-    row.style.cssText = 'display:flex;gap:6px;align-items:center;margin-top:6px';
+    row.style.cssText = 'display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap';
     row.innerHTML =
       '<input type="text" data-aplabel placeholder="' + esc(t('option_label')) + '" style="flex:1;min-width:0;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       '<input type="number" min="1" step="500" data-apprice placeholder="Ks" style="width:92px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
+      // fb111: each new option can carry its own sale price.
+      '<input type="number" min="0" step="500" data-apsale placeholder="' + esc(t('sale_price')) + '" style="width:92px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       '<input type="number" min="0" step="1" data-apstock placeholder="—" style="width:64px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       '<input type="text" data-apsku placeholder="SKU" style="width:110px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       '<button type="button" data-aprm style="border:0;background:none;color:var(--muted);font-size:16px;padding:0 4px">✕</button>';
@@ -4647,12 +4708,13 @@ async function openAddProduct() {
     const options = $$('#apOptions .ap-opt-row').map((row) => ({
       label: row.querySelector('[data-aplabel]').value.trim(),
       price: Number(row.querySelector('[data-apprice]').value),
+      sale_price: row.querySelector('[data-apsale]').value.trim() === '' ? null : Number(row.querySelector('[data-apsale]').value),
       stock: row.querySelector('[data-apstock]').value.trim() === '' ? null : Number(row.querySelector('[data-apstock]').value),
       sku: row.querySelector('[data-apsku]').value.trim() || null,
     }));
     const stockVal = stockRaw === '' ? null : Number(stockRaw);
     if (!name || !brand || (!options.length && (!price || price <= 0)) ||
-      options.some((o) => !o.label || !o.price || o.price <= 0 || (o.stock !== null && (!Number.isInteger(o.stock) || o.stock < 0))) ||
+      options.some((o) => !o.label || !o.price || o.price <= 0 || (o.stock !== null && (!Number.isInteger(o.stock) || o.stock < 0)) || (o.sale_price !== null && (!Number.isFinite(o.sale_price) || o.sale_price < 0))) ||
       (stockVal !== null && (!Number.isInteger(stockVal) || stockVal < 0))) {
       err.textContent = t('fill_all'); err.hidden = false; return;
     }
@@ -4821,19 +4883,26 @@ function paintMgCatalog() {
         '<input type="text" value="' + esc(p.sku || '') + '" placeholder="SKU / Barcode" data-sku="' + esc(String(p.id)) + '" style="flex:1;min-width:0;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;font-size:12px">' +
         (window.Html5Qrcode ? '<button type="button" data-scansku="' + esc(String(p.id)) + '" title="' + esc(t('scan_title')) + '" style="border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:6px 8px;font-size:14px;flex:none">📷</button>' : '') +
         '</div>') +
-      (Array.isArray(p.options) && p.options.length ? '<div style="margin-top:6px">' + p.options.map((o) =>
+      (Array.isArray(p.options) && p.options.length ? '<div style="margin-top:6px">' + p.options.map((o, oi) =>
         // fix-batch-80 item 4: option rows get their own classes — on a
         // narrow Android screen the label takes its own line and the three
         // inputs share the line below, so nothing is cut off or overlaps.
+        // fb111: a fourth input — the option's OWN sale price.
         '<div class="mg-opt-row"><span class="mg-opt-label">' + esc(o.label) + '</span>' +
         '<input class="mg-opt-price" type="number" min="1" step="500" value="' + o.price + '" data-optprice="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
+        '<input class="mg-opt-sale" type="number" min="0" step="500" value="' + (o.sale_price != null ? o.sale_price : (oi === optionSalePrefillIdx(p) ? p.sale_price : '')) + '" placeholder="' + fmt(o.price) + '" title="' + esc(t('sale_price')) + '" data-optsale="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
         '<input class="mg-opt-stock" type="number" min="0" step="1" value="' + (o.stock != null ? o.stock : '') + '" placeholder="—" title="' + esc(t('stock_qty')) + ' — 0 = ' + esc(t('out_stock')) + '" data-optstock="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
         '<input class="mg-opt-sku" type="text" value="' + esc(o.sku || '') + '" placeholder="SKU" data-optsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '"></div>').join('') + '</div>' : '') +
       '</div></div></td>' +
       '<td data-label="' + esc(t('price')) + '">' + (Array.isArray(p.options) && p.options.length
         ? fmt(p.price)
         : '<input type="number" min="1" step="500" value="' + p.price + '" data-price="' + esc(String(p.id)) + '" style="width:92px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">') + '</td>' +
-      '<td data-label="' + esc(t('sale_price')) + '"><input type="number" min="0" step="500" value="' + (p.sale_price != null ? p.sale_price : '') + '" placeholder="' + fmt(p.price) + '" data-sale="' + esc(String(p.id)) + '"></td>' +
+      '<td data-label="' + esc(t('sale_price')) + '">' + (Array.isArray(p.options) && p.options.length
+        // fb111: option products keep their sale per option (the boxes
+        // under the name) — a product-level value here would set a price
+        // nothing charges.
+        ? '<span style="color:var(--muted)">—</span>'
+        : '<input type="number" min="0" step="500" value="' + (p.sale_price != null ? p.sale_price : '') + '" placeholder="' + fmt(p.price) + '" data-sale="' + esc(String(p.id)) + '">') + '</td>' +
       '<td data-label="' + esc(t('stock_qty')) + '">' + (Array.isArray(p.options) && p.options.length
         // Option products keep stock per option (inputs under the name); the
         // cell just shows the total of the managed option stocks.
@@ -4880,6 +4949,29 @@ function paintMgCatalog() {
       try {
         const updated = await api('/manage/products/' + encodeURIComponent(inp.dataset.optprice), { method: 'PATCH', body: JSON.stringify({ option_prices: { [inp.dataset.label]: val } }), idempotent: true });
         const item = mgCatalog.items.find((x) => String(x.id) === inp.dataset.optprice);
+        if (item && updated) { Object.assign(item, updated); paintMgCatalog(); }
+        toast(t('saved'));
+      } catch (e) { toast(t('error_load')); paintMgCatalog(); }
+    });
+  });
+  // fb111: per-option sale price — sends the FULL map so a prefilled
+  // cheapest-option sale (carried over from the old product-level sale
+  // price) is persisted, not lost. Empty = no sale for that option.
+  $$('[data-optsale]', wrap).forEach((inp) => {
+    inp.addEventListener('change', async () => {
+      const pid = inp.dataset.optsale;
+      const map = {};
+      let bad = false;
+      $$('[data-optsale="' + pid + '"]', wrap).forEach((el) => {
+        const raw = el.value.trim();
+        const v = raw === '' ? null : Number(raw);
+        if (v !== null && (!Number.isFinite(v) || v < 0)) bad = true;
+        map[el.dataset.label] = v;
+      });
+      if (bad) { toast(t('error_load')); paintMgCatalog(); return; }
+      try {
+        const updated = await api('/manage/products/' + encodeURIComponent(pid), { method: 'PATCH', body: JSON.stringify({ option_sale_prices: map }), idempotent: true });
+        const item = mgCatalog.items.find((x) => String(x.id) === pid);
         if (item && updated) { Object.assign(item, updated); paintMgCatalog(); }
         toast(t('saved'));
       } catch (e) { toast(t('error_load')); paintMgCatalog(); }
@@ -5488,7 +5580,14 @@ function wire() {
   const hideSuggest = () => { const b = $('#searchSuggest'); if (b) b.hidden = true; };
   const suggPriceHTML = (p) => {
     const hasOpts = Array.isArray(p.options) && p.options.length > 0;
-    const hasSale = !hasOpts && p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
+    // fb111: show the first in-stock option's effective price (with its
+    // strike-through when that option is on sale).
+    if (hasOpts) {
+      const opt = p.options.find((o) => o.in_stock) || p.options[0];
+      const s = optionSalePrice(opt);
+      return s != null ? '<span class="was">' + fmt(opt.price) + '</span>' + fmt(s) : fmt(optionPrice(opt));
+    }
+    const hasSale = p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
     if (hasSale) return '<span class="was">' + fmt(p.price) + '</span>' + fmt(p.sale_price);
     return fmt(displayPrice(p));
   };

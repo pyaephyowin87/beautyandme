@@ -208,6 +208,7 @@ function publicProduct(p) {
     out.options = p.options.map((o) => ({
       label: o.label,
       price: o.price,
+      sale_price: o.sale_price ?? null,
       in_stock: o.in_stock,
       sku: o.sku || null,
     }));
@@ -230,8 +231,51 @@ function notDeleted(p) { return Boolean(p) && !p.deleted; }
 // flag (9,750) merely equals it. Without the flag case the product would
 // never list under Sale and could even stack VIP/coupon discounts on top of
 // the option discount.
+// fb111: each option carries its own sale price now. An option is on sale
+// when its sale price is set and below its price.
+function optionSalePrice(opt) {
+  if (!opt || opt.sale_price == null || opt.sale_price === '') return null;
+  const s = Number(opt.sale_price);
+  return Number.isFinite(s) && s >= 0 && s < Number(opt.price) ? s : null;
+}
+// fb111: ONE definition of a line's effective price — every pricing site
+// (order placement, previews, coupon/VIP math) must use this. Option
+// products: the selected option's sale price when set, else the option
+// price. Single-price products: the product sale price when set and below
+// the price, else the price. Returns null when an option product is asked
+// for an unknown/missing option (the caller validates that).
+function effectiveUnitPrice(product, optionLabel) {
+  if (!product) return null;
+  if (Array.isArray(product.options) && product.options.length) {
+    const opt = optionLabel ? product.options.find((o) => normName(o.label) === normName(optionLabel)) : null;
+    if (!opt) return null;
+    const s = optionSalePrice(opt);
+    return s != null ? s : Number(opt.price);
+  }
+  if (product.sale_price != null && product.sale_price < product.price) return Number(product.sale_price);
+  return Number(product.price);
+}
+// fb111: is THIS line on sale — for the VIP/coupon exclusions, which are
+// per line, not per product. A Mild line on sale must not take VIP off
+// while an Intensive line at full price still does.
+function isLineOnSale(product, optionLabel) {
+  if (!product) return false;
+  if (Array.isArray(product.options) && product.options.length) {
+    const opt = optionLabel ? product.options.find((o) => normName(o.label) === normName(optionLabel)) : null;
+    if (!opt) return false;
+    if (optionSalePrice(opt) != null) return true;
+    // fb99 flag case: the discount lives in the option price itself.
+    return Boolean(product.sale_featured) && product.sale_price != null;
+  }
+  return product.sale_price != null && product.sale_price < product.price;
+}
 function isOnSale(p) {
-  if (!p || p.sale_price == null) return false;
+  if (!p) return false;
+  if (Array.isArray(p.options) && p.options.length) {
+    if (p.options.some((o) => optionSalePrice(o) != null)) return true;
+    return Boolean(p.sale_featured) && p.sale_price != null;
+  }
+  if (p.sale_price == null) return false;
   return p.sale_price < p.price || Boolean(p.sale_featured);
 }
 
@@ -1070,13 +1114,17 @@ app.post('/api/me/phone2', authMiddleware, async (req, res, next) => {
 // ---------- Coupon scoping ----------
 // A coupon may be limited to certain brands, certain products, and/or
 // certain customers (by phone). An empty/missing scope list = applies to all.
-function couponItemEligible(coupon, product) {
+function couponItemEligible(coupon, product, isSale) {
   if (!coupon || !product) return false;
   if (Array.isArray(coupon.brands) && coupon.brands.length && !coupon.brands.includes(product.brand)) return false;
   if (Array.isArray(coupon.products) && coupon.products.length && !coupon.products.includes(product.id)) return false;
   // Non-stackable coupons (fix-batch-50) never discount items already on
   // sale — stackable defaults to true, so older coupons keep stacking.
-  if (coupon.stackable === false && (isOnSale(product) || isMedicube(product))) return false;
+  // fb111: sale is per LINE — a Mild line on sale is excluded while an
+  // Intensive line at full price still counts. Callers pass the resolved
+  // is_sale; without it, fall back to the product-level check.
+  const onSale = isSale != null ? isSale : isOnSale(product);
+  if (coupon.stackable === false && (onSale || isMedicube(product))) return false;
   return true;
 }
 function couponCustomerEligible(coupon, phone) {
@@ -1091,7 +1139,7 @@ function couponCustomerEligible(coupon, phone) {
 function couponDiscountFor(coupon, items, usageMap) {
   let base = 0;
   for (const it of items || []) {
-    if (!couponItemEligible(coupon, it.product)) continue;
+    if (!couponItemEligible(coupon, it.product, it.is_sale)) continue;
     let qty = it.qty;
     // Per-product qty cap (fix-batch-49): only the units still left under
     // the cap are discounted; the rest of the line pays full price.
@@ -1190,10 +1238,12 @@ function vipTierPct(settings, eligibleBase) {
   return pct;
 }
 // Discount is computed on the ELIGIBLE items only (full-price items).
-// Sale items never get the VIP discount (post rule); option products have
-// no sale price, so they are always eligible. fb100: Medicube lines never
+// Sale items never get the VIP discount (post rule). fb111: sale is per
+// LINE — an option line on sale is excluded, a full-price option of the
+// same product still counts. Callers pass the resolved is_sale; without
+// it, fall back to the product-level check. fb100: Medicube lines never
 // get it either — they always carry the tier discount.
-// items: [{unit_price, qty, product}]
+// items: [{unit_price, qty, product, is_sale?}]
 // birthdayUsed: the birthday extra is once per birthday month (fix-batch-65)
 // — when true, only the tier discount applies. Returns birthday_bonus so
 // the caller can record that this order consumed the birthday extra.
@@ -1203,7 +1253,8 @@ function vipDiscountFor(user, items, settings, nowMs, birthdayUsed) {
   for (const it of items || []) {
     const p = it.product;
     if (!p) continue;
-    if (isOnSale(p)) continue;
+    // fb111: per-line sale check (see couponItemEligible).
+    if (it.is_sale != null ? it.is_sale : isOnSale(p)) continue;
     if (isMedicube(p)) continue; // fb100: always tier-discounted
     base += it.unit_price * it.qty;
   }
@@ -1671,9 +1722,12 @@ app.post('/api/coupons/validate', async (req, res, next) => {
       for (const it of items) {
         const product = await store.getProduct(it.product_id);
         if (!product) continue;
-        const unitPrice = product.sale_price != null && product.sale_price < product.price
-          ? product.sale_price : product.price;
-        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product });
+        // fb111: same effective-price resolution as order time (per-option
+        // sale prices included) — the preview must never show a discount
+        // the checkout will not honour, or the reverse.
+        const unitPrice = effectiveUnitPrice(product, it.option_label);
+        if (unitPrice == null) continue;
+        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label) });
       }
     }
     if (scoped) {
@@ -1743,13 +1797,10 @@ app.post('/api/vip/preview', authMiddleware, async (req, res, next) => {
       for (const it of items) {
         const product = await store.getProduct(it.product_id);
         if (!product) continue;
-        let unitPrice = product.sale_price != null && product.sale_price < product.price
-          ? product.sale_price : product.price;
-        if (Array.isArray(product.options) && product.options.length && it.option_label) {
-          const opt = product.options.find((o) => normName(o.label) === normName(it.option_label));
-          if (opt) unitPrice = opt.price;
-        }
-        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product });
+        // fb111: per-option sale prices included (see coupon preview).
+        const unitPrice = effectiveUnitPrice(product, it.option_label);
+        if (unitPrice == null) continue;
+        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label) });
       }
     }
     const { discount, base, pct } = vipDiscountFor(u, resolved, settings, undefined, await vipBirthdayBonusUsed(u));
@@ -1770,13 +1821,10 @@ app.post('/api/promo/medicube-preview', async (req, res, next) => {
       for (const it of items) {
         const product = await store.getProduct(it.product_id);
         if (!product || product.deleted) continue;
-        let unitPrice = product.sale_price != null && product.sale_price < product.price
-          ? product.sale_price : product.price;
-        if (Array.isArray(product.options) && product.options.length && it.option_label) {
-          const opt = product.options.find((o) => normName(o.label) === normName(it.option_label));
-          if (opt) unitPrice = opt.price;
-        }
-        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product });
+        // fb111: per-option sale prices included (see coupon preview).
+        const unitPrice = effectiveUnitPrice(product, it.option_label);
+        if (unitPrice == null) continue;
+        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label) });
       }
     }
     return res.json(medicubeTierFor(resolved));
@@ -1963,7 +2011,7 @@ async function resolveOrderItems(items) {
       const opt = product.options.find((o) => normName(o.label) === normName(it.option_label));
       if (!opt) return { error: 'option_not_found', product_id: it.product_id };
       if (!opt.in_stock) return { error: 'out_of_stock', product_id: it.product_id };
-      unitPrice = opt.price;
+      unitPrice = effectiveUnitPrice(product, it.option_label);
       optionLabel = opt.label;
     } else {
       if (!product.in_stock) return { error: 'out_of_stock', product_id: it.product_id };
@@ -2099,7 +2147,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
         const opt = product.options.find((o) => normName(o.label) === normName(it.option_label));
         if (!opt) return res.status(400).json({ error: 'option_not_found', product_id: it.product_id });
         if (!opt.in_stock) return res.status(400).json({ error: 'out_of_stock', product_id: it.product_id });
-        unitPrice = opt.price;
+        unitPrice = effectiveUnitPrice(product, it.option_label);
         optionLabel = opt.label;
       } else {
         if (!product.in_stock) return res.status(400).json({ error: 'out_of_stock', product_id: it.product_id });
@@ -2128,7 +2176,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     // again here — the checkout validate step is not trusted on its own.
     let discount = 0;
     let coupon = null;
-    const calcItems = orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: loadedProducts[i] }));
+    const calcItems = orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: loadedProducts[i], is_sale: isLineOnSale(loadedProducts[i], oi.option_label) }));
     if (coupon_code) {
       coupon = await store.getCoupon(coupon_code);
       if (await couponRefusalReason(coupon, custPhone)) return res.status(400).json({ error: 'invalid_coupon' });
@@ -2311,7 +2359,7 @@ app.post('/api/manage/orders/preview', authMiddleware, managerMiddleware, async 
     if (!Array.isArray(body.items) || body.items.length === 0) return res.status(400).json({ error: 'items_required' });
     const resolved = await resolveOrderItems(body.items);
     if (resolved.error) return res.status(400).json({ error: resolved.error, product_id: resolved.product_id });
-    const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i] }));
+    const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i], is_sale: isLineOnSale(resolved.loadedProducts[i], oi.option_label) }));
     const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
     const tier = medicubeTierFor(calcItems); // fb100
     let deliveryMethod = body.delivery_method;
@@ -2394,7 +2442,7 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
     const byId = new Map(resolved.loadedProducts.map((p) => [p.id, p]));
     const short = stockSufficient(byId, resolved.orderItems);
     if (short) return res.status(400).json({ error: 'insufficient_stock', product_id: short });
-    const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i] }));
+    const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i], is_sale: isLineOnSale(resolved.loadedProducts[i], oi.option_label) }));
     const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
     const tier = medicubeTierFor(calcItems); // fb100
     const deliveryFee = DELIVERY_FEES[deliveryMethod];
@@ -3028,7 +3076,7 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
         if (!it.option_label) return res.status(400).json({ error: 'option_required', product_id: it.product_id });
         const opt = product.options.find((o) => normName(o.label) === normName(it.option_label));
         if (!opt) return res.status(400).json({ error: 'option_not_found', product_id: it.product_id });
-        unitPrice = opt.price;
+        unitPrice = effectiveUnitPrice(product, it.option_label);
         optionLabel = opt.label;
       } else {
         unitPrice = product.sale_price != null && product.sale_price < product.price
@@ -3052,7 +3100,7 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
     }
     // Re-apply the order's coupon (if any) to the new items.
     let discount = 0;
-    const calcItemsEdit = newItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: loadedProducts[i] }));
+    const calcItemsEdit = newItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: loadedProducts[i], is_sale: isLineOnSale(loadedProducts[i], oi.option_label) }));
     if (order.coupon_code) {
       const coupon = await store.getCoupon(order.coupon_code);
       const custPhone = order.customer && order.customer.phone ? normalizePhone(order.customer.phone) : '';
@@ -3149,7 +3197,7 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
       const vipSettings = await getVipSettings();
       const rmProducts = await store.listProducts();
       const rmById = new Map(rmProducts.map((p) => [p.id, p]));
-      const vCalcItems = (order.items || []).map((oi) => ({ unit_price: oi.unit_price, qty: oi.qty, product: rmById.get(oi.product_id) }));
+      const vCalcItems = (order.items || []).map((oi) => ({ unit_price: oi.unit_price, qty: oi.qty, product: rmById.get(oi.product_id), is_sale: isLineOnSale(rmById.get(oi.product_id), oi.option_label) }));
       const v = vipDiscountFor(vipUser, vCalcItems, vipSettings, undefined, await vipBirthdayBonusUsed(vipUser, undefined, order.id));
       order.vip_discount = Math.min(v.discount, order.subtotal);
       order.vip_pct = v.pct;
@@ -3177,7 +3225,7 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
     const products = await store.listProducts();
     const byId = new Map(products.map((p) => [p.id, p]));
     const usageMap = await couponProductUsage(coupon.code, order.id);
-    const calcItems = (order.items || []).map((oi) => ({ unit_price: oi.unit_price, qty: oi.qty, product: byId.get(oi.product_id) }));
+    const calcItems = (order.items || []).map((oi) => ({ unit_price: oi.unit_price, qty: oi.qty, product: byId.get(oi.product_id), is_sale: isLineOnSale(byId.get(oi.product_id), oi.option_label) }));
     const discount = couponDiscountFor(coupon, calcItems, usageMap).discount;
     if (discount <= 0) return res.status(400).json({ error: 'no_eligible_items' });
     order.coupon_code = coupon.code;
@@ -3683,8 +3731,9 @@ app.post('/api/manage/products', authMiddleware, managerMiddleware, async (req, 
     const hasOptions = Array.isArray(b.options) && b.options.length > 0;
     const price = Number(b.price);
     if (!hasOptions && (!Number.isFinite(price) || price <= 0)) return res.status(400).json({ error: 'invalid_price' });
-    // Sale price does not apply to option lines at checkout, so it is
-    // ignored when options are given.
+    // fb111: the product-level sale price never applies to option lines
+    // (each option carries its own sale price now), so it is ignored
+    // when options are given.
     const salePrice = hasOptions || b.sale_price == null || b.sale_price === ''
       ? null : Number(b.sale_price);
     if (salePrice != null && (!Number.isFinite(salePrice) || salePrice < 0)) return res.status(400).json({ error: 'invalid_sale_price' });
@@ -3704,7 +3753,10 @@ app.post('/api/manage/products', authMiddleware, managerMiddleware, async (req, 
         if (!Number.isFinite(oprice) || oprice <= 0) return res.status(400).json({ error: 'invalid_price' });
         const ostock = o.stock == null || o.stock === '' ? null : Number(o.stock);
         if (ostock != null && (!Number.isInteger(ostock) || ostock < 0)) return res.status(400).json({ error: 'invalid_stock' });
-        options.push({ label, price: oprice, stock: ostock, in_stock: ostock != null ? ostock > 0 : true, sku: String(o.sku || '').trim() || null });
+        // fb111: per-option sale price (null = no sale for this option).
+        const osale = o.sale_price == null || o.sale_price === '' ? null : Number(o.sale_price);
+        if (osale != null && (!Number.isFinite(osale) || osale < 0)) return res.status(400).json({ error: 'invalid_sale_price' });
+        options.push({ label, price: oprice, sale_price: osale, stock: ostock, in_stock: ostock != null ? ostock > 0 : true, sku: String(o.sku || '').trim() || null });
       }
     }
     // Photo (optional): a data URL, same limits as the photo-upload endpoint.
@@ -3781,7 +3833,7 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
   try {
     const p = await store.getProduct(req.params.id);
     if (!p || p.deleted) return res.status(404).json({ error: 'product_not_found' });
-    const { sale_price, is_new, best_seller, sale_featured, paused, price, option_prices, stock, option_stock, name, brand, category, note, sku, option_skus } = req.body || {};
+    const { sale_price, is_new, best_seller, sale_featured, paused, price, option_prices, option_sale_prices, stock, option_stock, name, brand, category, note, sku, option_skus } = req.body || {};
     const before = {
       price: p.price, sale_price: p.sale_price,
       stock: p.stock ?? null,
@@ -3789,7 +3841,7 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
       paused: Boolean(p.paused),
       name: p.name, brand: p.brand, category: p.category || '', note: p.note || '',
       sku: p.sku ?? null,
-      options: Array.isArray(p.options) ? p.options.map((o) => ({ label: o.label, price: o.price, stock: o.stock ?? null, sku: o.sku ?? null })) : [],
+      options: Array.isArray(p.options) ? p.options.map((o) => ({ label: o.label, price: o.price, sale_price: o.sale_price ?? null, stock: o.stock ?? null, sku: o.sku ?? null })) : [],
     };
     // Name / brand / category / description. The id (slug) never changes on
     // rename: orders, wishlists and carts reference the id, and the slug is
@@ -3834,6 +3886,22 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
       }
       // Base price mirrors the cheapest option (what the shop grid shows).
       p.price = Math.min(...p.options.map((o) => o.price));
+    }
+    // fb111: per-option sale prices. Sent as a FULL map {label: sale|null}
+    // so a prefilled first-option sale (carried over from the old
+    // product-level sale price) is persisted, not lost. Once options
+    // carry their own sale prices, the product-level sale price is
+    // cleared — one source of truth for option products.
+    if (option_sale_prices !== undefined && Array.isArray(p.options) && p.options.length) {
+      const entries = Object.entries(option_sale_prices);
+      for (const [label, val] of entries) {
+        if (val !== null && (typeof val !== 'number' || !Number.isFinite(val) || val < 0)) return res.status(400).json({ error: 'invalid_sale_price' });
+      }
+      for (const [label, val] of entries) {
+        const opt = p.options.find((o) => normName(o.label) === normName(label));
+        if (opt) opt.sale_price = val;
+      }
+      p.sale_price = null;
     }
     // Website stock (online allocation). Empty (null) = not managed on the
     // website — the stored in_stock boolean rules, as today. 0 = sold out.
@@ -3936,6 +4004,7 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
       for (const o of p.options) {
         const b = before.options.find((x) => normName(x.label) === normName(o.label));
         if (b && b.price !== o.price) changes.push(`${o.label}: ${b.price} → ${o.price} Ks`);
+        if (b && (b.sale_price ?? null) !== (o.sale_price ?? null)) changes.push(`${o.label} sale: ${b.sale_price == null ? '—' : b.sale_price} → ${o.sale_price == null ? '—' : o.sale_price} Ks`);
         if (b && (b.stock ?? null) !== (o.stock ?? null)) changes.push(`${o.label} stock: ${b.stock == null ? '—' : b.stock} → ${o.stock == null ? '—' : o.stock}`);
         if (b && (b.sku ?? null) !== (o.sku ?? null)) changes.push(`${o.label} sku: ${b.sku || '—'} → ${o.sku || '—'}`);
       }
