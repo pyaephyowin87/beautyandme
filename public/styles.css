@@ -686,6 +686,29 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .mega-sheet-window{text-align:center;font-size:14px;font-weight:600;margin:8px 0}
 .mega-sheet-terms{text-align:center;font-size:13px;color:var(--muted);margin:8px 0 14px}
 .mega-sheet-teaser{text-align:center;font-size:14px;font-weight:700;color:var(--pink)}
+/* fb116: Mega Sale detail sheet — the FIRST preview's background (dark
+   burgundy-to-crimson diagonal gradient + faint dot grid + warm glow in
+   the top-right, no photo). Exact original hexes were lost when the
+   preview was revised to the slim strip; stops are anchored to the
+   source-verified strip palette (#4a0e24 / #7d1030 / #a3123c, accent
+   #ffb05c). All sheet text restyled white/peach so it stays legible on
+   the dark background. The strip itself is untouched. */
+#megaModal{background:
+  radial-gradient(600px 220px at 85% 0%, rgba(255,176,92,.28), rgba(255,176,92,0) 65%),
+  radial-gradient(rgba(255,255,255,.10) 1px, transparent 1.5px),
+  linear-gradient(135deg, #4a0e24 0%, #7d1030 55%, #a3123c 100%);
+  background-size:auto, 18px 18px, auto; color:#fff}
+#megaModal .modal-head{border-bottom:1px solid rgba(255,255,255,.25)}
+#megaModal .modal-head h2{color:#fff}
+#megaModal .btn-ghost{background:rgba(255,255,255,.14);color:#fff}
+#megaModal .mega-sheet-title{color:#fff}
+#megaModal .mega-sheet-off{color:#ffb05c}
+#megaModal .mega-sheet-timer{color:#fff}
+#megaModal .mega-sheet-cap{color:#ffd9a8}
+#megaModal .mega-sheet-brands span{border:1px solid rgba(255,255,255,.55);color:#fff;background:transparent}
+#megaModal .mega-sheet-window{color:#fff}
+#megaModal .mega-sheet-terms{color:rgba(255,233,226,.85)}
+#megaModal .mega-sheet-teaser{color:#ffb05c}
 .checkin-dots{display:flex;gap:6px;margin:8px 0}
 .checkin-dots .dot{flex:1;height:8px;border-radius:99px;background:var(--lav2)}
 .checkin-dots .dot.on{background:var(--grad)}
