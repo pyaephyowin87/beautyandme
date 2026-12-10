@@ -213,6 +213,7 @@ const I18N = {
     devices_test: 'Test push ပို့မယ်', devices_testing: 'ပို့နေပါတယ်…',
     devices_test_ok: 'Test push ပို့ပြီးပါပြီ', devices_test_fail: 'Test push ပို့မရပါ',
     devices_status: 'Push အခြေအနေ', devices_this_device: 'ဒီဖုန်း',
+    devices_apns: 'Apple push', devices_apns_ok: 'Apple push ချိတ်ပြီးပါပြီ', devices_apns_missing: 'Apple push မချိတ်ရသေးပါ — Render env APNS_KEY / APNS_KEY_ID / APNS_TEAM_ID လိုပါတယ်',
     devices_status_ok: 'Push ချိတ်ပြီးပါပြီ', devices_status_unknown: 'မစစ်ရသေးပါ — Test push နှိပ်ပြီး စစ်ပါ',
     devices_reason_not_configured: 'Push မချိတ်ရသေးပါ — service-account key မရှိပါ (Render env FIREBASE_SERVICE_ACCOUNT)',
     devices_reason_invalid_config: 'Push key မမှန်ပါ — Render env ထဲက service-account JSON စစ်ပါ',
@@ -469,6 +470,7 @@ const I18N = {
     devices_test: 'Send test push', devices_testing: 'Sending…',
     devices_test_ok: 'Test push sent', devices_test_fail: 'Test push failed',
     devices_status: 'Push status', devices_this_device: 'This device',
+    devices_apns: 'Apple push', devices_apns_ok: 'Apple push is set up', devices_apns_missing: 'Apple push is not set up — Render env APNS_KEY / APNS_KEY_ID / APNS_TEAM_ID needed',
     devices_status_ok: 'Push is set up', devices_status_unknown: 'Not checked yet — send a test push',
     devices_reason_not_configured: 'Push is not set up — the service-account key is missing (Render env FIREBASE_SERVICE_ACCOUNT)',
     devices_reason_invalid_config: 'Push key is invalid — check the service-account JSON in Render env',
@@ -5789,6 +5791,7 @@ async function renderManageDevices(body) {
       : '<div class="line"><span>' + esc(t('devices_this_device')) + '</span><strong>Not attempted yet</strong></div>';
     wrap.innerHTML =
       '<div class="line"><span>' + esc(t('devices_status')) + '</span><strong>' + esc(t(statusKey)) + '</strong></div>' +
+      '<div class="line"><span>' + esc(t('devices_apns')) + '</span><strong>' + esc(t(data.apns_status === 'configured' ? 'devices_apns_ok' : 'devices_apns_missing')) + '</strong></div>' +
       diagHtml +
       '<div style="margin:12px 0"><button class="btn btn-primary" type="button" id="mgTestPushBtn">' + esc(t('devices_test')) + '</button></div>' +
       '<div id="mgTestPushResult" class="meta-line"></div>' +

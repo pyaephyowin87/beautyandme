@@ -400,7 +400,8 @@ function tokensByPhone(records) {
     const phone = normalizePhone(rec.user_phone);
     if (!phone) continue;
     if (!map.has(phone)) map.set(phone, []);
-    map.get(phone).push(rec.token);
+    // fb107: keep the platform — iOS tokens go to APNs, the rest to FCM.
+    map.get(phone).push({ token: rec.token, platform: rec.platform });
   }
   return map;
 }
@@ -510,7 +511,7 @@ async function notifyCustomerOfStatus(order, newStatus) {
     const tokens = await store.listDeviceTokens();
     const custTokens = tokens
       .filter((rec) => rec && rec.token && normalizePhone(rec.user_phone) === custPhone)
-      .map((rec) => rec.token);
+      .map((rec) => ({ token: rec.token, platform: rec.platform }));
     if (!custTokens.length) return;
     // Badge (fix-batch-32): the customer's own unread count, read AFTER
     // the inbox row above was created, so it includes this update.
@@ -541,7 +542,7 @@ async function pushCustomerAdminOrder(order) {
     const tokens = await store.listDeviceTokens();
     const custTokens = tokens
       .filter((rec) => rec && rec.token && normalizePhone(rec.user_phone) === custPhone)
-      .map((rec) => rec.token);
+      .map((rec) => ({ token: rec.token, platform: rec.platform }));
     if (!custTokens.length) return;
     let badge;
     try { badge = await store.unreadCountForPhone(custPhone); } catch (e) { badge = undefined; }
@@ -1550,7 +1551,7 @@ async function clearBadgeForPhone(phone) {
     const tokens = await store.listDeviceTokens();
     const phoneTokens = tokens
       .filter((rec) => rec && rec.token && normalizePhone(rec.user_phone) === norm)
-      .map((rec) => rec.token);
+      .map((rec) => ({ token: rec.token, platform: rec.platform }));
     if (!phoneTokens.length) return;
     const result = await push.sendBadgeUpdate(phoneTokens, 0);
     if (result && Array.isArray(result.invalidTokens) && result.invalidTokens.length) {
@@ -2589,6 +2590,7 @@ app.get('/api/manage/devices', authMiddleware, ownerMiddleware, async (_req, res
         is_staff: staffPhones.has(normalizePhone(r.user_phone)),
       })),
       push_status: push.pushStatus(),
+      apns_status: push.apnsStatus(),
     });
   } catch (err) { return next(err); }
 });
