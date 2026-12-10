@@ -1158,7 +1158,9 @@ function cardHTML(p) {
   // fb99: a Sale ★ product with a sale price set but no computable % (its
   // discount lives in an option price, e.g. Cleansing Oil 20 ml) still gets a
   // plain Sale badge so customers can see it is on sale.
-  const hasSaleFlag = !hasSale && ((hasOpts && p.options.some((o) => optionSalePrice(o) != null)) || (p.sale_featured && p.sale_price != null && p.sale_price !== ''));
+  // fb113: Revlon bundle products have no sale_price either (the discount is
+  // bundle-only, 2+ sticks) — same plain badge, never a % badge.
+  const hasSaleFlag = !hasSale && ((hasOpts && p.options.some((o) => optionSalePrice(o) != null)) || (p.sale_featured && p.sale_price != null && p.sale_price !== '') || p.revlon_bundle);
   const img = p.image_url
     ? '<img src="' + esc(p.image_url) + '" alt="' + esc(p.name) + '" loading="lazy" onerror="imgFallback(this)">'
     : '<span class="img-placeholder">' + esc(t('no_image')) + '</span>';
@@ -1525,6 +1527,8 @@ function renderDetail() {
   // without a % instead of no badge at all.
   // fb111: the badge follows the SELECTED option (renderDetail re-runs on
   // every option tap) — a Mild sale shows its % while Mild is picked.
+  // fb113: Revlon bundle products (no sale_price, bundle-only discount) get
+  // the same plain badge.
   const dOpt = selectedOptionObj();
   const dSale = dOpt ? optionSalePrice(dOpt) : null;
   const dAnyOptSale = Array.isArray(p.options) && p.options.some((o) => optionSalePrice(o) != null);
@@ -1532,7 +1536,7 @@ function renderDetail() {
   const dProdPct = dProdSale ? Math.round((1 - Number(p.sale_price) / Number(p.price)) * 100) : 0;
   const detailSaleBadge = (dSale != null || (!dOpt && dProdSale))
     ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">−' + (dSale != null ? Math.round((1 - dSale / Number(dOpt.price)) * 100) : dProdPct) + '% ' + esc(t('sale')) + '</span>'
-    : ((dAnyOptSale || (p.sale_featured && p.sale_price != null && p.sale_price !== '')) ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : '');
+    : ((dAnyOptSale || (p.sale_featured && p.sale_price != null && p.sale_price !== '') || p.revlon_bundle) ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : '');
   $('#detailBody').innerHTML =
     '<div class="card-img">' + img + '</div>' +
     '<div class="detail-brand">' + esc(p.brand || '') + '</div>' +

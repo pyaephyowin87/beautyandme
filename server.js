@@ -201,6 +201,9 @@ function publicProduct(p) {
     is_new: Boolean(p.is_new),
     best_seller: Boolean(p.best_seller),
     sale_featured: Boolean(p.sale_featured),
+    // fb113: lets the frontend show the plain sale badge on Revlon bundle
+    // products (they have no sale_price, so no % can compute).
+    revlon_bundle: isRevlonBundle(p),
     options: null,
   };
   if (p.note) out.note = p.note;
@@ -271,6 +274,12 @@ function isLineOnSale(product, optionLabel) {
 }
 function isOnSale(p) {
   if (!p) return false;
+  // fb113: Revlon bundle products (fb112) have no sale_price — the discount
+  // is bundle-only (2+ sticks = 15,000 each) — but Pyae wants them listed in
+  // the Sale section with a plain badge. They count as on sale here. The
+  // VIP/coupon exclusions are unaffected: fb112 already excludes Revlon
+  // lines from both, so those outcomes stay identical.
+  if (isRevlonBundle(p)) return true;
   if (Array.isArray(p.options) && p.options.length) {
     if (p.options.some((o) => optionSalePrice(o) != null)) return true;
     return Boolean(p.sale_featured) && p.sale_price != null;
