@@ -52,7 +52,7 @@ h1,h2,h3{margin:0}
 .search-row{display:flex;gap:8px;max-width:1024px;margin:10px auto 0;align-items:center;position:relative}
 .search-row input{
   flex:1; padding:8px 14px; border:1.5px solid var(--line); border-radius:999px;
-  background:#fff; outline:none; min-width:0; font-size:14px;
+  background:#fff; outline:none; min-width:0; font-size:16px;
 }
 .search-row input:focus{border-color:var(--pink)}
 /* fix-batch-101: live search suggestions popup under the search box.

@@ -963,21 +963,35 @@ function appLinkUrl(kind) {
 // (cold start) does not trigger it. If the popup blocker stops the
 // fallback, nothing visible happens at all — the shop tab is never
 // navigated away from, in any branch.
+// fix-batch-104: cancel the web fallback as soon as the page hides (the
+// Messenger app opened). The old 3500ms document.hidden check raced a slow
+// cold-start app switch: the timer fired while the shop was still visible
+// and the fallback opened messenger.com in an in-app browser sheet — that
+// sheet is what Pyae saw when pressing Back from Messenger.
 function openMessenger(ev) {
   if (ev) ev.preventDefault();
   const webUrl = (state.shopInfo && state.shopInfo.messenger_url) || 'https://m.me/beautyandme117';
   const deepLink = 'fb-messenger://user-thread/492402784161579';
   const capBrowser = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Browser;
+  let fallbackTimer = null;
+  const cancelFallback = () => {
+    if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+    document.removeEventListener('visibilitychange', onHide);
+    window.removeEventListener('pagehide', cancelFallback);
+  };
+  const onHide = () => { if (document.hidden) cancelFallback(); };
+  document.addEventListener('visibilitychange', onHide);
+  window.addEventListener('pagehide', cancelFallback);
   // Inside the Capacitor app the web fallback opens in the system browser
   // via the Browser plugin, so the app itself never navigates away.
   if (capBrowser && capBrowser.open) {
     window.location.href = deepLink;
-    setTimeout(() => { if (!document.hidden) capBrowser.open({ url: webUrl }); }, 3500);
+    fallbackTimer = setTimeout(() => { cancelFallback(); capBrowser.open({ url: webUrl }); }, 3500);
     return;
   }
   window.location.href = deepLink;
-  setTimeout(() => {
-    if (document.hidden) return; // app opened — nothing more to do
+  fallbackTimer = setTimeout(() => {
+    cancelFallback();
     try { window.open(webUrl, '_blank', 'noopener'); } catch (e) {}
   }, 3500);
 }
@@ -2820,12 +2834,14 @@ async function openOrderDetail(id) {
 }
 
 /* ---------------- manage ---------------- */
-// Payments, App link and WooCommerce are OWNER-ONLY — managers must not
+// Payments and App link are OWNER-ONLY — managers must not
 // see them (a wrong payment account or API key there breaks the whole shop).
 // fix-batch-80 item 1: VIP and Devices are owner-only too — managers must
 // not grant VIP or see staff push devices. (The VIP tab and the Devices
 // tab are hidden for managers, and the server enforces it as well.)
-const OWNER_TABS = ['payments', 'applink', 'woocommerce', 'activity', 'vip', 'devices'];
+// fix-batch-104: WooCommerce tab removed — the old-site import is superseded
+// (products came via POS sync, photos migrated, customers clean-start).
+const OWNER_TABS = ['payments', 'applink', 'activity', 'vip', 'devices'];
 function loadManage(tab) {
   const isOwner = state.user && (state.user.is_owner || state.user.phone === '095117366');
   const isManager = !!(state.user && state.user.is_manager);
@@ -2856,7 +2872,6 @@ function loadManage(tab) {
   else if (tab === 'banner') renderManageBanner(body);
   else if (tab === 'payments') renderManagePayments(body);
   else if (tab === 'applink') renderManageAppLinks(body);
-  else if (tab === 'woocommerce') renderManageWoo(body);
   else if (tab === 'activity') renderManageActivity(body);
   else if (tab === 'devices') renderManageDevices(body);
 }
@@ -5284,243 +5299,6 @@ async function renderManageAppLinks(body) {
     } catch (e) { toast(t('error_load')); }
   });
 }
-async function renderManageWoo(body) {
-  body.innerHTML = '<div class="mg-card"><h3>WooCommerce</h3><div id="wooStatus" class="meta-line">' + esc(t('loading')) + '</div>' +
-    '<div class="warn-box">⚠ ' + esc(t('wc_warn')) + '</div>' +
-    '<div class="field"><label>' + esc(t('site_url')) + '</label><input id="wooSite" type="url" placeholder="https://…"></div>' +
-    '<div class="field"><label>' + esc(t('consumer_key')) + '</label>' +
-    '<div class="key-field"><input id="wooKey" type="password" placeholder="' + esc(t('new_key')) + '"><button type="button" class="eye-btn" data-pw-eye="wooKey" aria-label="' + esc(t('show_password')) + '">' + PW_EYE_OPEN + '</button></div>' +
-    '<div class="meta-line">Saved: <span id="wooKeySaved" class="masked">—</span></div></div>' +
-    '<div class="field"><label>' + esc(t('consumer_secret')) + '</label>' +
-    '<div class="key-field"><input id="wooSecret" type="password" placeholder="' + esc(t('new_secret')) + '"><button type="button" class="eye-btn" data-pw-eye="wooSecret" aria-label="' + esc(t('show_password')) + '">' + PW_EYE_OPEN + '</button></div>' +
-    '<div class="meta-line">Saved: <span id="wooSecretSaved" class="masked">—</span></div></div>' +
-    '<div class="row-flex">' +
-    '<button class="btn btn-primary" type="button" id="wooSave">' + esc(t('save')) + '</button>' +
-    '<button class="btn btn-outline" type="button" id="wooTest">' + esc(t('test')) + '</button>' +
-    '<button class="btn btn-outline" type="button" id="wooPreview">' + esc(t('preview')) + '</button>' +
-    '<button class="btn btn-outline" type="button" id="wooImport">' + esc(t('import')) + '</button>' +
-    '<button class="btn btn-outline" type="button" id="wooDisconnect">' + esc(t('woo_disconnect')) + '</button>' +
-    '</div><div id="wooMsg" class="meta-line" style="margin-top:10px"></div>' +
-    '<div id="wooResult"></div></div>' +
-    // Move WooCommerce photos into this shop (fix-batch-20): the photos
-    // still point at the old WordPress site, so they break whenever that
-    // site is slow or down. Browser route fetches each photo from here
-    // (Myanmar is allowed in); ZIP route is the fallback if WordPress
-    // does not allow cross-origin reads.
-    '<div class="mg-card"><h3>' + esc(t('mig_title')) + '</h3>' +
-    '<div class="meta-line">' + esc(t('mig_intro')) + '</div>' +
-    '<div id="migStatus" class="meta-line">' + esc(t('loading')) + '</div>' +
-    '<div class="row-flex">' +
-    '<button class="btn btn-outline" type="button" id="migCheck">' + esc(t('mig_check')) + '</button>' +
-    '<button class="btn btn-primary" type="button" id="migMove" disabled>' + esc(t('mig_move')) + '</button>' +
-    '<button class="btn btn-outline" type="button" id="migStop" hidden>' + esc(t('mig_stop')) + '</button>' +
-    '</div><div id="migMsg" class="meta-line" style="margin-top:10px"></div>' +
-    '<div id="migProgress" class="meta-line"></div>' +
-    '<div id="migFails" style="margin-top:8px"></div>' +
-    '<h4 style="margin-top:14px">' + esc(t('mig_zip_title')) + '</h4>' +
-    '<div class="meta-line">' + esc(t('mig_zip_hint')) + '</div>' +
-    '<div class="field"><input id="migZip" type="file" accept=".zip,application/zip"></div>' +
-    '<button class="btn btn-outline" type="button" id="migZipBtn">' + esc(t('mig_zip_btn')) + '</button>' +
-    '<div id="migZipMsg" class="meta-line" style="margin-top:10px"></div>' +
-    '<h4 style="margin-top:14px">' + esc(t('mig_remove_title')) + '</h4>' +
-    '<div class="meta-line">' + esc(t('mig_remove_hint')) + '</div>' +
-    '<button class="btn btn-outline" type="button" id="migRemoveExternal">' + esc(t('mig_remove_btn')) + '</button>' +
-    '<div id="migRemoveMsg" class="meta-line" style="margin-top:10px"></div></div>';
-  // (fix-batch-79: the WooCommerce key eye buttons now use the shared
-  // [data-pw-eye] delegated handler — no separate wiring here.)
-  try {
-    const s = await api('/manage/settings/woocommerce');
-    $('#wooStatus').textContent = s.configured ? t('wc_configured') : t('wc_not_configured');
-    $('#wooSite').value = s.site_url || '';
-    $('#wooKeySaved').textContent = s.consumer_key_masked || '—';
-    $('#wooSecretSaved').textContent = s.consumer_secret_masked || '—';
-  } catch (e) { $('#wooStatus').textContent = t('error_load'); }
-  $('#wooSave').addEventListener('click', async () => {
-    const payload = { site_url: $('#wooSite').value.trim() };
-    if ($('#wooKey').value) payload.consumer_key = $('#wooKey').value;
-    if ($('#wooSecret').value) payload.consumer_secret = $('#wooSecret').value;
-    try {
-      const s = await api('/manage/settings/woocommerce', { method: 'PUT', body: JSON.stringify(payload), idempotent: true });
-      $('#wooKeySaved').textContent = s.consumer_key_masked || $('#wooKeySaved').textContent;
-      $('#wooSecretSaved').textContent = s.consumer_secret_masked || $('#wooSecretSaved').textContent;
-      $('#wooKey').value = ''; $('#wooSecret').value = '';
-      $('#wooMsg').textContent = t('saved');
-    } catch (e) { $('#wooMsg').textContent = t('error_load'); }
-  });
-  // Disconnect: clear the saved site URL + key + secret. The server
-  // accepts explicit empty strings here; products, orders and photos
-  // in the shop's own database are not touched.
-  $('#wooDisconnect').addEventListener('click', async () => {
-    if (!window.confirm(t('confirm_disconnect'))) return;
-    try {
-      await api('/manage/settings/woocommerce', { method: 'PUT', body: JSON.stringify({ site_url: '', consumer_key: '', consumer_secret: '' }), idempotent: true });
-      $('#wooStatus').textContent = t('wc_not_configured');
-      $('#wooSite').value = '';
-      $('#wooKeySaved').textContent = '—';
-      $('#wooSecretSaved').textContent = '—';
-      $('#wooKey').value = ''; $('#wooSecret').value = '';
-      $('#wooMsg').textContent = t('disconnected');
-    } catch (e) { $('#wooMsg').textContent = t('error_load'); }
-  });
-  // WooCommerce is fetched from THIS browser, not from the shop server:
-  // the server sits in a country the website host geo-blocks ("Your
-  // country is blocked"), while this browser in Myanmar is allowed in.
-  async function fetchWcFromBrowser(creds, onProgress) {
-    const base = String(creds.site_url || '').replace(/\/$/, '');
-    const auth = btoa(creds.consumer_key + ':' + creds.consumer_secret);
-    const perPage = 50;
-    const all = [];
-    let page = 1;
-    let totalPages = null;
-    do {
-      const url = base + '/wp-json/wc/v3/products?per_page=' + perPage + '&page=' + page + '&_fields=id,name,sku,price,images';
-      let res;
-      try {
-        res = await fetch(url, { headers: { Authorization: 'Basic ' + auth, Accept: 'application/json' } });
-      } catch (e) {
-        throw new Error(t('woo_browser_blocked') + ' (' + (e.message || 'network error') + ')');
-      }
-      if (!res.ok) throw new Error('WooCommerce replied HTTP ' + res.status + ' on page ' + page);
-      const total = res.headers.get('x-wp-totalpages');
-      if (total) totalPages = parseInt(total, 10) || totalPages;
-      let items;
-      try { items = await res.json(); }
-      catch (e) { throw new Error(t('woo_browser_blocked') + ' — WooCommerce returned a web page instead of product data'); }
-      if (!Array.isArray(items)) throw new Error(t('woo_browser_blocked') + ' — WooCommerce returned a web page instead of product data');
-      all.push(...items);
-      if (onProgress) onProgress(page, totalPages || '?');
-      if (items.length < perPage) break;
-      page++;
-    } while (totalPages === null || page <= totalPages);
-    return all;
-  }
-  let lastWooPreview = null;
-  $('#wooTest').addEventListener('click', async () => {
-    $('#wooMsg').textContent = t('loading');
-    try {
-      const creds = await api('/manage/woocommerce/credentials');
-      const base = String(creds.site_url || '').replace(/\/$/, '');
-      const auth = btoa(creds.consumer_key + ':' + creds.consumer_secret);
-      const res = await fetch(base + '/wp-json/wc/v3/products?per_page=1', { headers: { Authorization: 'Basic ' + auth, Accept: 'application/json' } });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      await res.json();
-      $('#wooMsg').textContent = t('wc_test_ok');
-    } catch (e) { $('#wooMsg').textContent = t('wc_test_fail') + (e && e.message ? ' — ' + e.message : ''); }
-  });
-  $('#wooPreview').addEventListener('click', async () => {
-    $('#wooMsg').textContent = t('loading');
-    try {
-      const creds = await api('/manage/woocommerce/credentials');
-      const wcProducts = await fetchWcFromBrowser(creds, (page, total) => {
-        $('#wooMsg').textContent = t('loading') + ' (' + page + '/' + total + ')';
-      });
-      const r = await api('/manage/woocommerce/preview-data', { method: 'POST', body: JSON.stringify({ wc_products: wcProducts }), idempotent: true });
-      lastWooPreview = r;
-      $('#wooMsg').textContent = '';
-      const matchedN = (r.totals && r.totals.matched_count) || (Array.isArray(r.matched) ? r.matched.length : r.matched) || '—';
-      const posOnlyN = (r.totals && r.totals.pos_only_count) || (Array.isArray(r.pos_only) ? r.pos_only.length : r.pos_only) || '—';
-      $('#wooResult').innerHTML = '<table class="mg-table"><tbody>' +
-        '<tr><td>' + esc(t('matched')) + '</td><td><strong>' + esc(String(matchedN)) + '</strong></td></tr>' +
-        '<tr><td>' + esc(t('pos_only')) + '</td><td><strong>' + esc(String(posOnlyN)) + '</strong></td></tr>' +
-        '<tr><td>' + esc(t('wc_only')) + '</td><td><strong>' + esc(String(r.wc_only_count != null ? r.wc_only_count : (r.totals && r.totals.wc_only_count) || '—')) + '</strong></td></tr>' +
-        '</tbody></table>';
-    } catch (e) { $('#wooMsg').textContent = t('error_load') + (e && e.message ? ' (' + e.message + ')' : ''); }
-  });
-  $('#wooImport').addEventListener('click', async () => {
-    if (!lastWooPreview || !Array.isArray(lastWooPreview.matched)) { $('#wooMsg').textContent = t('woo_preview_first'); return; }
-    if (!window.confirm(t('confirm_import'))) return;
-    $('#wooMsg').textContent = t('loading');
-    try {
-      const r = await api('/manage/woocommerce/import-data', { method: 'POST', body: JSON.stringify({ matched: lastWooPreview.matched }) });
-      $('#wooMsg').textContent = t('saved');
-      $('#wooResult').innerHTML = '<pre style="white-space:pre-wrap;font-size:13px">' + esc(JSON.stringify(r, null, 2)) + '</pre>';
-      loadBrands(); loadTypes(); loadHomeGrid(true);
-    } catch (e) { $('#wooMsg').textContent = t('error_load') + (e && e.message ? ' (' + e.message + ')' : ''); }
-  });
-
-  // --- Move photos into the shop ---
-  let migList = null;
-  let migStop = false;
-  async function loadMigStatus() {
-    try {
-      migList = await api('/manage/migrate-images/list');
-      $('#migStatus').textContent = t('mig_status') + ': ' + migList.external + ' · ' + t('mig_moved') + ': ' + migList.migrated + ' · ' + t('mig_noimg') + ': ' + migList.no_image;
-    } catch (e) { $('#migStatus').textContent = t('error_load'); }
-  }
-  await loadMigStatus();
-  $('#migCheck').addEventListener('click', async () => {
-    $('#migMsg').textContent = t('loading');
-    try {
-      if (!migList || !migList.items.length) { $('#migMsg').textContent = t('mig_done'); return; }
-      const probe = migList.items[0].image_url;
-      const res = await fetch(probe, { mode: 'cors' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const ct = res.headers.get('content-type') || '';
-      if (ct.indexOf('image/') !== 0) throw new Error('not an image');
-      $('#migMsg').textContent = t('mig_check_ok');
-      $('#migMove').disabled = false;
-    } catch (e) { $('#migMsg').textContent = t('mig_check_fail'); }
-  });
-  $('#migMove').addEventListener('click', async () => {
-    if (!migList || !migList.items.length) return;
-    migStop = false;
-    $('#migMove').disabled = true; $('#migStop').hidden = false;
-    $('#migFails').innerHTML = '';
-    let done = 0;
-    let failed = 0;
-    const failedNames = [];
-    for (const item of migList.items) {
-      if (migStop) break;
-      $('#migProgress').textContent = t('mig_moving') + ' ' + (done + failed + 1) + ' / ' + migList.items.length;
-      try {
-        const res = await fetch(item.image_url, { mode: 'cors' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const blob = await res.blob();
-        const dataUrl = await downscaleImage(blob);
-        await api('/manage/products/' + item.id + '/image', { method: 'POST', body: JSON.stringify({ image_data: dataUrl, migrate: true }), idempotent: true });
-        done++;
-      } catch (e) { failed++; failedNames.push(item.name); }
-      await new Promise((r) => setTimeout(r, 120));
-    }
-    try { await api('/manage/migrate-images/summary', { method: 'POST', body: JSON.stringify({ migrated: done, failed: failed, failed_names: failedNames }) }); } catch (e) {}
-    $('#migProgress').textContent = '';
-    $('#migMsg').textContent = t('mig_done') + ' — ' + t('mig_moved') + ': ' + done + (failed ? ' · ' + t('mig_failed') + ': ' + failed : '');
-    if (failedNames.length) $('#migFails').innerHTML = '<div class="error-box">' + failedNames.map((n) => esc(n)).join('<br>') + '</div>';
-    $('#migStop').hidden = true;
-    await loadMigStatus();
-    loadBrands(); loadTypes(); loadHomeGrid(true);
-  });
-  $('#migStop').addEventListener('click', () => { migStop = true; });
-  $('#migZipBtn').addEventListener('click', async () => {
-    const f = $('#migZip').files[0];
-    if (!f) { $('#migZipMsg').textContent = t('fill_all'); return; }
-    $('#migZipMsg').textContent = t('loading');
-    try {
-      const res = await fetch('/api/manage/migrate-images/zip', { method: 'POST', headers: { 'Authorization': 'Bearer ' + state.token, 'Content-Type': 'application/zip' }, body: f });
-      const r = await res.json();
-      if (!res.ok) throw new Error((r && r.error) || ('HTTP ' + res.status));
-      $('#migZipMsg').textContent = t('mig_zip_done') + ' — ' + t('mig_moved') + ': ' + r.migrated + ' / ' + r.total_external;
-      if (r.missing && r.missing.length) $('#migZipMsg').innerHTML += '<br>' + esc(t('mig_failed')) + ': ' + r.missing.slice(0, 20).map((n) => esc(n)).join(', ') + (r.missing.length > 20 ? '…' : '');
-      if (r.too_large && r.too_large.length) $('#migZipMsg').innerHTML += '<br>Too large: ' + r.too_large.slice(0, 20).map((n) => esc(n)).join(', ');
-      if (r.ambiguous && r.ambiguous.length) $('#migZipMsg').innerHTML += '<br>Ambiguous: ' + r.ambiguous.slice(0, 20).map((n) => esc(n)).join(', ');
-      await loadMigStatus();
-      loadBrands(); loadTypes(); loadHomeGrid(true);
-    } catch (e) { $('#migZipMsg').textContent = t('error_load') + (e && e.message ? ' (' + e.message + ')' : ''); }
-  });
-  // Remove all external (WP-hosted) photos so staff can see which
-  // products still need a photo. Shop-stored photos are untouched.
-  $('#migRemoveExternal').addEventListener('click', async () => {
-    if (!window.confirm(t('confirm_remove_external'))) return;
-    $('#migRemoveMsg').textContent = t('loading');
-    try {
-      const r = await api('/manage/migrate-images/remove-external', { method: 'POST', idempotent: true });
-      $('#migRemoveMsg').textContent = t('mig_removed') + ' — ' + r.removed;
-      await loadMigStatus();
-      loadBrands(); loadTypes(); loadHomeGrid(true);
-    } catch (e) { $('#migRemoveMsg').textContent = t('error_load') + (e && e.message ? ' (' + e.message + ')' : ''); }
-  });
-}
-
 /* ---------------- wiring / init ---------------- */
 function wire() {
   $('#logoHome').addEventListener('click', () => { showView('home'); });
