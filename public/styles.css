@@ -658,6 +658,34 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .checkin-cal .ci-day.today{border-color:var(--pink);border-width:2px;font-weight:800}
 .checkin-cal .ci-day.future{opacity:.45}
 .checkin-cal .ci-day.blank{background:transparent;border-color:transparent}
+
+/* Mega Sale (fb115): slim countdown strip on Home, between the Daily
+   Check-in row and the trust hero banner. Dark maroon-red gradient from
+   the approved preview; the strip is a button — tap opens the detail
+   sheet. Live state is brighter red with a pulsing dot. */
+.mega-sale-strip{display:flex;align-items:center;gap:10px;width:100%;background:radial-gradient(rgba(255,176,92,.4),transparent 70%),linear-gradient(95deg,#4a0e24 0%,#7d1030 55%,#a3123c 100%);color:#fff7f2;border:none;border-radius:16px;padding:8px 12px;font-family:inherit;font-size:13px;line-height:1.45;text-align:left;cursor:pointer;margin:0 0 12px;min-height:60px;box-shadow:0 4px 14px rgba(74,14,36,.28);box-sizing:border-box}
+.mega-sale-strip[hidden]{display:none}
+.mega-sale-strip[data-phase="live"]{background:radial-gradient(rgba(255,214,120,.5),transparent 70%),linear-gradient(95deg,#7d0a1e 0%,#b3123f 55%,#d61c4e 100%)}
+.mega-sale-strip .ms-main{flex:1;min-width:0}
+.mega-sale-strip .ms-head{font-weight:900;font-size:16px;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mega-sale-strip .ms-head .ms-off{color:#ffb05c}
+.mega-sale-strip .ms-live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#ffd166;margin-right:6px;animation:ms-pulse 1.4s ease-in-out infinite}
+@keyframes ms-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.mega-sale-strip .ms-sub{font-size:11px;color:rgba(255,233,226,.85);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mega-sale-strip .ms-timer{text-align:right;flex-shrink:0}
+.mega-sale-strip .ms-time{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+.mega-sale-strip .ms-cap{font-size:11px;color:#ffd9a8;white-space:nowrap}
+.mega-sale-strip .ms-hint{font-size:11px;color:#ffd9a8;white-space:nowrap}
+/* Mega Sale detail sheet (fb115) — same .modal as the check-in sheet. */
+.mega-sheet-title{font-size:26px;font-weight:900;letter-spacing:.03em;text-align:center;color:var(--pink)}
+.mega-sheet-off{text-align:center;font-size:20px;font-weight:800;color:var(--purple);margin-top:2px}
+.mega-sheet-timer{text-align:center;font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink);margin:10px 0 2px}
+.mega-sheet-cap{text-align:center;font-size:13px;color:var(--muted)}
+.mega-sheet-brands{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:14px 0 6px}
+.mega-sheet-brands span{border:1.5px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;color:var(--purple);background:#fff}
+.mega-sheet-window{text-align:center;font-size:14px;font-weight:600;margin:8px 0}
+.mega-sheet-terms{text-align:center;font-size:13px;color:var(--muted);margin:8px 0 14px}
+.mega-sheet-teaser{text-align:center;font-size:14px;font-weight:700;color:var(--pink)}
 .checkin-dots{display:flex;gap:6px;margin:8px 0}
 .checkin-dots .dot{flex:1;height:8px;border-radius:99px;background:var(--lav2)}
 .checkin-dots .dot.on{background:var(--grad)}

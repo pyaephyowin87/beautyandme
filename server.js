@@ -342,6 +342,52 @@ function revlonBundleFor(items) {
   return { qty, discount: qty * REVLON_BUNDLE_UNIT_DISCOUNT };
 }
 
+// ---------- Mega Sale (fb115) ----------
+// 12% off the 5 official brands only, Dec 11 20:00 → Dec 12 24:00
+// Asia/Yangon. Window stored as UTC instants (Yangon is +06:30):
+// start = Dec 11 20:00 +0630 = Dec 11 13:30 UTC; end = Dec 12 24:00 +0630
+// (= Dec 13 00:00 +0630) = Dec 12 17:30 UTC. Outside the window the rule
+// is completely inert — no price change, no badge, no discount.
+// NO STACKING: a line already discounted by any other promotion
+// (product/option sale_price, Medicube tier, Revlon bundle) never takes
+// the extra 12%, and VIP/coupon discounts never apply to a mega-sale
+// line (per-line exclusion, fb111 pattern).
+const MEGA_SALE_PCT = 12;
+const MEGA_SALE_START_MS = Date.UTC(2026, 11, 11, 13, 30, 0);
+const MEGA_SALE_END_MS = Date.UTC(2026, 11, 12, 17, 30, 0);
+function megaSaleActive(nowMs) {
+  const t = nowMs == null ? Date.now() : nowMs;
+  return t >= MEGA_SALE_START_MS && t < MEGA_SALE_END_MS;
+}
+function isOfficialBrand(product) {
+  if (!product || !product.brand) return false;
+  return OFFICIAL_BRANDS.some((b) => normName(b) === normName(product.brand));
+}
+// Per-line eligibility. `isSale` is the caller's resolved per-line flag
+// when available; without it, fall back to the product-level check.
+function isMegaSaleLine(product, isSale, nowMs) {
+  if (!megaSaleActive(nowMs)) return false;
+  if (!isOfficialBrand(product)) return false;
+  if (isSale != null ? isSale : isOnSale(product)) return false;
+  if (isMedicube(product)) return false;
+  if (isRevlonBundle(product)) return false;
+  return true;
+}
+// items: [{unit_price, qty, product, is_sale?}] — unit_price is the
+// effective price (sale/option price already applied). Returns the 12%
+// discount on the eligible lines' base, rounded to the nearest Ks.
+function megaSaleFor(items, nowMs) {
+  let base = 0;
+  let qty = 0;
+  for (const it of items || []) {
+    if (!it.product || !isMegaSaleLine(it.product, it.is_sale, nowMs)) continue;
+    base += it.unit_price * (Number(it.qty) || 0);
+    qty += Number(it.qty) || 0;
+  }
+  if (qty <= 0 || base <= 0) return { qty: 0, pct: 0, base: 0, discount: 0 };
+  return { qty, pct: MEGA_SALE_PCT, base, discount: Math.round((base * MEGA_SALE_PCT) / 100) };
+}
+
 function maskSecret(value) {
   if (!value) return null;
   const s = String(value);
@@ -762,6 +808,9 @@ app.get('/api/products', async (req, res, next) => {
       // Featured sale items first, the rest keep their order.
       items.sort((a, b) => (b.sale_featured ? 1 : 0) - (a.sale_featured ? 1 : 0));
     }
+    // fb115: the Mega Sale sheet's "see sale items" button — the 5 official
+    // brands (their 12% prices show on the cards while the sale is live).
+    else if (section === 'mega') items = items.filter(isOfficialBrand);
 
     const keywords = String(q).toLowerCase().split(/\s+/).filter(Boolean);
     if (keywords.length) {
@@ -1236,9 +1285,11 @@ function couponCustomerEligible(coupon, phone) {
 }
 // Discount is computed on the ELIGIBLE items only, never on the whole order.
 // items: [{unit_price, qty, product}]
-function couponDiscountFor(coupon, items, usageMap) {
+function couponDiscountFor(coupon, items, usageMap, nowMs) {
   let base = 0;
   for (const it of items || []) {
+    // fb115: a Mega Sale line never takes a regular coupon either.
+    if (isMegaSaleLine(it.product, it.is_sale, nowMs)) continue;
     if (!couponItemEligible(coupon, it.product, it.is_sale)) continue;
     let qty = it.qty;
     // Per-product qty cap (fix-batch-49): only the units still left under
@@ -1357,6 +1408,7 @@ function vipDiscountFor(user, items, settings, nowMs, birthdayUsed) {
     if (it.is_sale != null ? it.is_sale : isOnSale(p)) continue;
     if (isMedicube(p)) continue; // fb100: always tier-discounted
     if (isRevlonBundle(p)) continue; // fb112: always bundle-discounted
+    if (isMegaSaleLine(p, it.is_sale, nowMs)) continue; // fb115: Mega Sale lines never take VIP
     base += it.unit_price * it.qty;
   }
   if (base <= 0) return { discount: 0, base: 0, pct: 0, birthday_bonus: false };
@@ -1954,6 +2006,41 @@ app.post('/api/promo/revlon-preview', async (req, res, next) => {
   } catch (err) { return next(err); }
 });
 
+// fb115: Mega Sale status — public, no login. The client uses the
+// server's `now` (not the device clock) for the countdown and for
+// showing mega prices, so a wrong phone clock cannot fake the sale.
+app.get('/api/mega-sale', (_req, res) => {
+  const now = Date.now();
+  return res.json({
+    active: megaSaleActive(now),
+    starts_at: new Date(MEGA_SALE_START_MS).toISOString(),
+    ends_at: new Date(MEGA_SALE_END_MS).toISOString(),
+    pct: MEGA_SALE_PCT,
+    brands: [...OFFICIAL_BRANDS],
+    now,
+  });
+});
+
+// fb115: Mega Sale preview for the cart — public, no login. Same item
+// resolution as the Medicube/Revlon previews; order placement re-computes
+// it server-side and never trusts this preview.
+app.post('/api/promo/mega-sale-preview', async (req, res, next) => {
+  try {
+    const items = (req.body || {}).items;
+    const resolved = [];
+    if (Array.isArray(items)) {
+      for (const it of items) {
+        const product = await store.getProduct(it.product_id);
+        if (!product || product.deleted) continue;
+        const unitPrice = effectiveUnitPrice(product, it.option_label);
+        if (unitPrice == null) continue;
+        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label) });
+      }
+    }
+    return res.json(megaSaleFor(resolved));
+  } catch (err) { return next(err); }
+});
+
 // VIP settings (Manage → VIP Settings, owner only — fix-batch-80: managers
 // no longer see the VIP tab or grant VIP). The tiers and thresholds change
 // often, so the admin edits them here instead of asking for a code change.
@@ -2335,6 +2422,9 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     // fb112: Revlon bundle discount — automatic, on the 10 named products only.
     const revlon = revlonBundleFor(calcItems);
     const revlonDiscount = revlon.discount;
+    // fb115: Mega Sale — 12% off official-brand lines, in the window only.
+    const mega = megaSaleFor(calcItems);
+    const megaDiscount = mega.discount;
 
     // Daily Check-in coupons (fix-batch-93): fixed 1,000 Ks each, stacking
     // with each other AND with the VIP discount or one regular coupon —
@@ -2363,7 +2453,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
         const cc = await store.getCoupon(code);
         if (!cc || cc.checkin !== true) return res.status(400).json({ error: 'invalid_checkin_coupon' });
         if (await couponRefusalReason(cc, custPhone)) return res.status(400).json({ error: 'invalid_checkin_coupon' });
-        const room = subtotal - discount - vipDiscount - promoDiscount - revlonDiscount - checkinDiscount;
+        const room = subtotal - discount - vipDiscount - promoDiscount - revlonDiscount - megaDiscount - checkinDiscount;
         const d = Math.min(Number(cc.value) || 0, Math.max(0, room));
         if (d <= 0) return res.status(400).json({ error: 'invalid_checkin_coupon' });
         checkinDiscount += d;
@@ -2376,7 +2466,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     const deliveryFee = DELIVERY_FEES[deliveryMethod];
     // Delivery fee is NEVER added to the total — customer pays the courier
     // on delivery (or picks up in store).
-    const total = Math.max(0, subtotal - discount - vipDiscount - promoDiscount - revlonDiscount - checkinDiscount);
+    const total = Math.max(0, subtotal - discount - vipDiscount - promoDiscount - revlonDiscount - megaDiscount - checkinDiscount);
 
     // Order id: BM-YYYYMMDD-NNNN (fix-batch-89: sequential per-day).
     const now = new Date();
@@ -2410,6 +2500,9 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
       promo_qty: tier.qty,
       revlon_discount: revlonDiscount,
       revlon_qty: revlon.qty,
+      mega_sale_discount: megaDiscount,
+      mega_sale_pct: mega.pct,
+      mega_sale_qty: mega.qty,
       total,
       delivery_fee: deliveryFee,
       delivery_note: deliveryNote(deliveryMethod, deliveryFee),
@@ -2491,6 +2584,7 @@ app.post('/api/manage/orders/preview', authMiddleware, managerMiddleware, async 
     const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
     const tier = medicubeTierFor(calcItems); // fb100
     const revlon = revlonBundleFor(calcItems); // fb112
+    const mega = megaSaleFor(calcItems); // fb115
     let deliveryMethod = body.delivery_method;
     if (deliveryMethod === 'outside_yangon') deliveryMethod = 'outside';
     const deliveryFee = deliveryMethod && Object.prototype.hasOwnProperty.call(DELIVERY_FEES, deliveryMethod)
@@ -2505,7 +2599,10 @@ app.post('/api/manage/orders/preview', authMiddleware, managerMiddleware, async 
       promo_qty: tier.qty,
       revlon_discount: revlon.discount,
       revlon_qty: revlon.qty,
-      total: resolved.subtotal - vip.discount - tier.discount - revlon.discount,
+      mega_sale_discount: mega.discount,
+      mega_sale_pct: mega.pct,
+      mega_sale_qty: mega.qty,
+      total: resolved.subtotal - vip.discount - tier.discount - revlon.discount - mega.discount,
       delivery_fee: deliveryFee,
     });
   } catch (err) { return next(err); }
@@ -2577,10 +2674,11 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
     const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
     const tier = medicubeTierFor(calcItems); // fb100
     const revlon = revlonBundleFor(calcItems); // fb112
+    const mega = megaSaleFor(calcItems); // fb115
     const deliveryFee = DELIVERY_FEES[deliveryMethod];
     // Delivery fee is NEVER added to the total — customer pays the
     // courier on delivery (or picks up in store).
-    const total = resolved.subtotal - vip.discount - tier.discount - revlon.discount;
+    const total = resolved.subtotal - vip.discount - tier.discount - revlon.discount - mega.discount;
     const now = new Date();
     const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
     const orderId = await nextVoucherNumber(ymd);
@@ -2598,6 +2696,9 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
       promo_qty: tier.qty,
       revlon_discount: revlon.discount,
       revlon_qty: revlon.qty,
+      mega_sale_discount: mega.discount,
+      mega_sale_pct: mega.pct,
+      mega_sale_qty: mega.qty,
       total,
       delivery_fee: deliveryFee,
       delivery_note: deliveryNote(deliveryMethod, deliveryFee),
@@ -3261,6 +3362,7 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
     // fb100/fb112: re-apply the Medicube tier and Revlon bundle discounts on the edited items.
     const tierEdit = medicubeTierFor(calcItemsEdit);
     const revlonEdit = revlonBundleFor(calcItemsEdit); // fb112
+    const megaEdit = megaSaleFor(calcItemsEdit); // fb115
     // Website stock: move it by the quantity delta per line.
     if (order.stock_adjusted && !order.stock_returned) {
       const deltas = [];
@@ -3287,10 +3389,13 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
     order.promo_qty = tierEdit.qty;
     order.revlon_discount = revlonEdit.discount;
     order.revlon_qty = revlonEdit.qty;
+    order.mega_sale_discount = megaEdit.discount;
+    order.mega_sale_pct = megaEdit.pct;
+    order.mega_sale_qty = megaEdit.qty;
     // fix-batch-93: keep the check-in discount — it was earned at order
     // time and stays, even when items change. Clamped so the total can
     // never go below 0 if the new subtotal shrank under it.
-    order.total = Math.max(0, subtotal - discount - vipDiscount - tierEdit.discount - revlonEdit.discount - (order.checkin_discount || 0));
+    order.total = Math.max(0, subtotal - discount - vipDiscount - tierEdit.discount - revlonEdit.discount - megaEdit.discount - (order.checkin_discount || 0));
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
     // Change summary for the activity log.
@@ -3343,13 +3448,17 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
       // fb100/fb112: the Medicube tier and Revlon bundle discounts stay — they are automatic, not coupons.
       const tierRm = medicubeTierFor(vCalcItems);
       const revlonRm = revlonBundleFor(vCalcItems); // fb112
+      const megaRm = megaSaleFor(vCalcItems); // fb115
       order.promo_discount = tierRm.discount;
       order.promo_pct = tierRm.pct;
       order.promo_qty = tierRm.qty;
       order.revlon_discount = revlonRm.discount;
       order.revlon_qty = revlonRm.qty;
+      order.mega_sale_discount = megaRm.discount;
+      order.mega_sale_pct = megaRm.pct;
+      order.mega_sale_qty = megaRm.qty;
       // fix-batch-93: keep the check-in discount (see item edit above).
-      order.total = Math.max(0, order.subtotal - order.vip_discount - tierRm.discount - revlonRm.discount - (order.checkin_discount || 0));
+      order.total = Math.max(0, order.subtotal - order.vip_discount - tierRm.discount - revlonRm.discount - megaRm.discount - (order.checkin_discount || 0));
       order.updated_at = new Date().toISOString();
       await store.saveOrder(order);
       await logActivity(req, 'order_coupon', 'order', order.id, `coupon removed — total: ${oldTotal} → ${order.total} Ks`);
@@ -3379,13 +3488,17 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
     // fb100/fb112: the Medicube tier and Revlon bundle discounts stay — they are automatic, not coupons.
     const tierAp = medicubeTierFor(calcItems);
     const revlonAp = revlonBundleFor(calcItems); // fb112
+    const megaAp = megaSaleFor(calcItems); // fb115
     order.promo_discount = tierAp.discount;
     order.promo_pct = tierAp.pct;
     order.promo_qty = tierAp.qty;
     order.revlon_discount = revlonAp.discount;
     order.revlon_qty = revlonAp.qty;
+    order.mega_sale_discount = megaAp.discount;
+    order.mega_sale_pct = megaAp.pct;
+    order.mega_sale_qty = megaAp.qty;
     // fix-batch-93: keep the check-in discount (see item edit above).
-    order.total = Math.max(0, order.subtotal - discount - tierAp.discount - revlonAp.discount - (order.checkin_discount || 0));
+    order.total = Math.max(0, order.subtotal - discount - tierAp.discount - revlonAp.discount - megaAp.discount - (order.checkin_discount || 0));
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
     await logActivity(req, 'order_coupon', 'order', order.id, `coupon ${coupon.code} applied — discount ${discount} Ks, total: ${oldTotal} → ${order.total} Ks`);

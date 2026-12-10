@@ -37,6 +37,11 @@ const I18N = {
     checkin_use_hint: 'Order 50,000 Ks ပြည့်မှ သုံးလို့ရမယ်',
     checkin_more_needed: 'Ks လိုသေးတယ်',
     checkin_discount: 'Check-in လျှော့ဈေး', promo_discount: 'Medicube လျှော့ဈေး', revlon_discount: 'Revlon လျှော့ဈေး',
+    mega_sale_discount: 'Mega Sale လျှော့ဈေး', mega_sale_badge: 'Mega Sale −12%', mega_sale_live: 'SALE LIVE',
+    mega_sale_starts_in: 'Sale စရန် ကျန်ချိန်', mega_sale_ends_in: 'Sale ပြီးရန် ကျန်ချိန်',
+    mega_sale_terms: 'VIP discount နဲ့ တခြား promotion တွေနဲ့ တွဲသုံးလို့ မရပါ', mega_sale_details: 'အသေးစိတ်',
+    mega_sale_view_sale: 'Sale ပစ္စည်းတွေ ကြည့်မယ်', mega_sale_starts_at: 'Dec 11 ည 8 နာရီမှာ စမယ်',
+    mega_sale_window: 'Dec 11 ည 8:00 → Dec 12 ည 24:00',
     checkin_invalid: 'Check-in coupon သုံးလို့ မရပါ — ထပ်စစ်ကြည့်ပါ',
     checkin_only_msg: 'Check-in coupon ကို Checkout မှာ ရွေးသုံးပါ',
     checkin_wd_mon: 'လာ', checkin_wd_tue: 'ဂါ', checkin_wd_wed: 'ဟူး', checkin_wd_thu: 'တေး',
@@ -298,6 +303,11 @@ const I18N = {
     checkin_use_hint: 'Usable on orders of 50,000 Ks or more',
     checkin_more_needed: 'Ks more needed',
     checkin_discount: 'Check-in discount', promo_discount: 'Medicube discount', revlon_discount: 'Revlon discount',
+    mega_sale_discount: 'Mega Sale discount', mega_sale_badge: 'Mega Sale −12%', mega_sale_live: 'SALE LIVE',
+    mega_sale_starts_in: 'Starts in', mega_sale_ends_in: 'Ends in',
+    mega_sale_terms: 'Does not stack with VIP discount or other promotions', mega_sale_details: 'Details',
+    mega_sale_view_sale: 'See sale items', mega_sale_starts_at: 'Starts Dec 11 at 8:00 PM',
+    mega_sale_window: 'Dec 11 8:00 PM → Dec 12 12:00 AM',
     checkin_invalid: 'Check-in coupon could not be applied — please try again',
     checkin_only_msg: 'Use check-in coupons at checkout',
     checkin_wd_mon: 'Mo', checkin_wd_tue: 'Tu', checkin_wd_wed: 'We', checkin_wd_thu: 'Th',
@@ -550,6 +560,8 @@ const state = {
   sectionFilter: '',
   coupon: JSON.parse(localStorage.getItem('bm_coupon') || 'null'),
   vipPreview: null,
+  megaSale: null, // fb115: /api/mega-sale result (server time offset) + loaded flag
+  megaPreview: null, // fb115: server-computed cart mega discount
   vip: null, // own VIP status from /api/vip (fix-batch-58: header badge + Home strip)
   checkin: null, // /api/checkin/status result (fix-batch-93: streak + coupons)
   checkinSelected: [], // check-in coupon codes picked at checkout (fb93)
@@ -718,6 +730,7 @@ function couponDiscount() {
   // A scoped coupon discounts only its matching items, never the whole cart.
   const c = state.coupon;
   const base = state.cart.reduce((a, i) => {
+    if (isMegaSaleCartLine(i)) return a; // fb115: no coupon on mega-sale lines
     const brandOk = !c.brands || !c.brands.length || c.brands.includes(i.brand);
     const prodOk = !c.products || !c.products.length || c.products.includes(i.product_id);
     return (brandOk && prodOk) ? a + i.price * i.qty : a;
@@ -725,6 +738,26 @@ function couponDiscount() {
   if (base <= 0) return 0;
   if (c.type === 'percent') return Math.round(base * Number(c.value) / 100);
   return Math.min(Number(c.value) || 0, base);
+}
+// fb115: is this cart line a Mega Sale line? The line stores brand +
+// option, but not the product's sale state — resolve it from the cached
+// product (grid/detail) when available. Uncached lines fall back to
+// included (the server still excludes them at order time).
+function isMegaSaleCartLine(i) {
+  if (!megaSaleActive() || !i) return false;
+  if (MEGA_OFFICIAL_BRANDS.indexOf(String(i.brand || '').toLowerCase().replace(/\s+/g, ' ').trim()) < 0) return false;
+  const p = (state.cardProducts && state.cardProducts[i.product_id]) || (state.detail && String(state.detail.id) === String(i.product_id) ? state.detail : null);
+  if (!p) return false;
+  if (p.revlon_bundle) return false;
+  if (i.option_label) {
+    const opt = (p.options || []).find((o) => o.label === i.option_label);
+    if (!opt) return false;
+    if (optionSalePrice(opt) != null) return false;
+    if (p.sale_featured && p.sale_price != null && p.sale_price !== '') return false;
+    return true;
+  }
+  if (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price)) return false;
+  return true;
 }
 function couponScopeText(c) {
   const parts = [];
@@ -811,7 +844,7 @@ function yangonInputToISO(v) {
   const d = new Date(String(v).trim() + ':00+06:30');
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
-function cartTotal() { return Math.max(0, cartSubtotal() - couponDiscount() - vipDiscount() - promoDiscount() - revlonDiscount() - checkinDiscount()); }
+function cartTotal() { return Math.max(0, cartSubtotal() - couponDiscount() - vipDiscount() - promoDiscount() - revlonDiscount() - megaDiscount() - checkinDiscount()); }
 // Daily Check-in discount (fix-batch-93): the picked check-in coupons,
 // each a fixed amount, stacking with each other AND with the VIP discount
 // or one regular coupon. Only when the subtotal reaches 50,000 Ks; the
@@ -827,7 +860,7 @@ function checkinDiscount() {
   const sel = checkinSelectedCoupons();
   if (!sel.length) return 0;
   if (cartSubtotal() < CHECKIN_MIN_SUBTOTAL) return 0;
-  const room = cartSubtotal() - couponDiscount() - vipDiscount() - promoDiscount() - revlonDiscount();
+  const room = cartSubtotal() - couponDiscount() - vipDiscount() - promoDiscount() - revlonDiscount() - megaDiscount();
   const sum = sel.reduce((a, c) => a + (Number(c.value) || 0), 0);
   return Math.min(sum, Math.max(0, room));
 }
@@ -927,6 +960,183 @@ function paintRevlonRow() {
   const total = $('#cartTotal');
   if (total) total.textContent = fmt(cartTotal());
 }
+
+// fb115: Mega Sale — 12% off the 5 official brands, Dec 11 20:00 →
+// Dec 12 24:00 Yangon only. The window is fixed UTC instants (Yangon is
+// +06:30): start Dec 11 13:30 UTC, end Dec 12 17:30 UTC. Server time wins
+// over the device clock — /api/mega-sale returns the server's now and the
+// offset is applied to every countdown/pricing check, so a wrong phone
+// clock cannot fake the sale.
+const MEGA_SALE_PCT = 12;
+const MEGA_SALE_START_MS = Date.UTC(2026, 11, 11, 13, 30, 0);
+const MEGA_SALE_END_MS = Date.UTC(2026, 11, 12, 17, 30, 0);
+const MEGA_OFFICIAL_BRANDS = ['cosrx', 'anua', 'kundal', 'p.calm', 'bebreeze'];
+function megaNow() { return Date.now() + ((state.megaSale && state.megaSale.offsetMs) || 0); }
+function megaSaleActive() {
+  if (!state.megaSale || !state.megaSale.loaded) return false;
+  const t = megaNow();
+  return t >= MEGA_SALE_START_MS && t < MEGA_SALE_END_MS;
+}
+function megaStripState() {
+  const t = megaNow();
+  if (t >= MEGA_SALE_END_MS) return 'ended';
+  if (t >= MEGA_SALE_START_MS) return 'live';
+  return 'teaser';
+}
+function megaNormBrand(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+function megaIsBrand(p) { return !!p && MEGA_OFFICIAL_BRANDS.indexOf(megaNormBrand(p.brand)) >= 0; }
+// The 12%-off price for one line (product + selected option), or null when
+// the line is not eligible — client mirror of the server rule
+// (isMegaSaleLine): official brand + in window + not already discounted
+// (option/product sale, Medicube tier, Revlon bundle). Display only; the
+// cart/checkout totals come from the server preview, never from this.
+function megaSaleLinePrice(p, opt) {
+  if (!megaSaleActive() || !megaIsBrand(p) || p.revlon_bundle) return null;
+  if (megaNormBrand(p.brand) === 'medicube') return null;
+  if (opt) {
+    if (optionSalePrice(opt) != null) return null;
+    if (p.sale_featured && p.sale_price != null && p.sale_price !== '') return null;
+    return Math.round(Number(opt.price) * (100 - MEGA_SALE_PCT) / 100);
+  }
+  if (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price)) return null;
+  return Math.round(Number(p.price) * (100 - MEGA_SALE_PCT) / 100);
+}
+function fmtCountdown(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  const p2 = (n) => String(n).padStart(2, '0');
+  return p2(h) + ':' + p2(m) + ':' + p2(ss);
+}
+// Countdown strip (Home, between Daily Check-in and the hero banner).
+// One 1-second ticker drives the strip AND the detail sheet — a single
+// clock, so the two can never drift apart. A phase flip (teaser → live)
+// rebuilds the strip and repaints the product prices.
+let megaStripTimer = null;
+let megaStripPhase = null;
+function megaStripHtml(st) {
+  const live = st === 'live';
+  const head = live
+    ? '<span class="ms-live-dot"></span>' + esc(t('mega_sale_live')) + ' <span class="ms-off">• 12% OFF</span>'
+    : 'MEGA SALE <span class="ms-off">• 12% OFF</span>';
+  return '<div class="ms-main">' +
+    '<div class="ms-head">' + head + '</div>' +
+    '<div class="ms-sub">COSRX • ANUA • KUNDAL • P.CALM • BeBreeze</div>' +
+    '<div class="ms-sub">' + esc(t('mega_sale_terms')) + '</div>' +
+    '</div>' +
+    '<div class="ms-timer"><div class="ms-time" id="megaSaleTime">--:--:--</div>' +
+    '<div class="ms-cap">' + esc(live ? t('mega_sale_ends_in') : t('mega_sale_starts_in')) + '</div>' +
+    '<div class="ms-hint">' + esc(t('mega_sale_details')) + ' ›</div></div>';
+}
+function paintMegaStrip() {
+  const el = $('#megaSaleStrip');
+  if (!el) return;
+  if (!state.megaSale || !state.megaSale.loaded) { el.hidden = true; return; }
+  const st = megaStripState();
+  if (st === 'ended') { el.hidden = true; megaStripPhase = 'ended'; return; }
+  if (st !== megaStripPhase) {
+    megaStripPhase = st;
+    el.hidden = false;
+    el.dataset.phase = st;
+    el.innerHTML = megaStripHtml(st);
+    // Prices change with the phase — repaint the grids (Home only).
+    if (!$('#view-home').hidden) {
+      loadHomeGrid(true);
+      loadSection('best', '#rowBest', null);
+      loadSection('sale', '#rowSale', '#saleSectionHead');
+    }
+    // The detail sheet is open: its button/teaser text follows the phase.
+    if (!$('#megaModal').hidden) renderMegaSheet();
+  }
+  const target = st === 'live' ? MEGA_SALE_END_MS : MEGA_SALE_START_MS;
+  const timeEl = $('#megaSaleTime');
+  if (timeEl) timeEl.textContent = fmtCountdown(target - megaNow());
+  // Same clock as the strip — the sheet timer ticks from here.
+  const sheetTime = $('#megaSheetTime');
+  if (sheetTime && !$('#megaModal').hidden) sheetTime.textContent = fmtCountdown(target - megaNow());
+}
+function repaintMegaStrip() { megaStripPhase = null; paintMegaStrip(); }
+async function refreshMegaSale() {
+  try {
+    const r = await api('/mega-sale');
+    state.megaSale = { active: !!r.active, offsetMs: (r.now || Date.now()) - Date.now(), loaded: true };
+  } catch (e) {
+    state.megaSale = { active: false, offsetMs: 0, loaded: false };
+  }
+  repaintMegaStrip();
+}
+// Mega Sale detail sheet — same modal pattern as the Daily Check-in sheet
+// (openOverlay/closeOverlay, ✕ top-right, backdrop tap closes). Opens
+// from the strip tap; unreachable after Dec 12 24:00 because the strip
+// is gone by then.
+function openMegaSheet() {
+  if (!state.megaSale || !state.megaSale.loaded) return;
+  if (megaStripState() === 'ended') return;
+  renderMegaSheet();
+  openOverlay('#megaOverlay', '#megaModal');
+}
+function renderMegaSheet() {
+  const st = megaStripState();
+  const live = st === 'live';
+  const target = live ? MEGA_SALE_END_MS : MEGA_SALE_START_MS;
+  $('#megaBody').innerHTML =
+    '<div class="mega-sheet-title">MEGA SALE</div>' +
+    '<div class="mega-sheet-off">12% OFF</div>' +
+    '<div class="mega-sheet-timer" id="megaSheetTime">' + fmtCountdown(target - megaNow()) + '</div>' +
+    '<div class="mega-sheet-cap">' + esc(live ? t('mega_sale_ends_in') : t('mega_sale_starts_in')) + '</div>' +
+    '<div class="mega-sheet-brands"><span>COSRX</span><span>ANUA</span><span>KUNDAL</span><span>P.CALM</span><span>BeBreeze</span></div>' +
+    '<div class="mega-sheet-window">' + esc(t('mega_sale_window')) + '</div>' +
+    '<div class="mega-sheet-terms">' + esc(t('mega_sale_terms')) + '</div>' +
+    (live
+      ? '<button type="button" class="btn btn-primary btn-block" id="megaSheetGoSale">' + esc(t('mega_sale_view_sale')) + '</button>'
+      : '<div class="mega-sheet-teaser">' + esc(t('mega_sale_starts_at')) + '</div>');
+  const go = $('#megaSheetGoSale');
+  if (go) go.addEventListener('click', () => {
+    closeOverlay('#megaOverlay', '#megaModal');
+    // Official-brand products (the Mega Sale items) in the shop grid.
+    state.brandFilter = '';
+    state.typeFilter = '';
+    state.sectionFilter = 'mega';
+    state.searchQuery = '';
+    $('#searchInput').value = '';
+    renderChips($('#brandChips'));
+    renderTypeChips($('#typeChips'));
+    showView('home');
+    loadHomeGrid(true);
+    const g = $('#gridHome');
+    if (g) g.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+// fb115: Mega Sale preview — same pattern as the Medicube/Revlon previews
+// (server-computed, public, display math only; the server re-computes it
+// at order time). Runs on every cart change alongside the other previews.
+let megaPreviewTimer = null;
+let megaPreviewSeq = 0;
+function megaDiscount() { return (state.megaPreview && state.megaPreview.discount) || 0; }
+function refreshMegaPreview() {
+  clearTimeout(megaPreviewTimer);
+  megaPreviewTimer = setTimeout(doRefreshMegaPreview, 350);
+}
+async function doRefreshMegaPreview() {
+  const seq = ++megaPreviewSeq;
+  if (!state.cart.length) { state.megaPreview = null; paintMegaRow(); return; }
+  try {
+    const res = await api('/promo/mega-sale-preview', { method: 'POST', body: JSON.stringify({ items: state.cart.map((i) => ({ product_id: i.product_id, qty: i.qty, option_label: i.option_label || undefined })) }), idempotent: true });
+    if (seq !== megaPreviewSeq) return;
+    state.megaPreview = (res && res.discount > 0) ? { discount: res.discount, pct: res.pct, qty: res.qty } : null;
+  } catch (e) { if (seq === megaPreviewSeq) state.megaPreview = null; }
+  paintMegaRow();
+}
+function paintMegaRow() {
+  const row = $('#cartMegaRow');
+  if (!row) return;
+  const d = megaDiscount();
+  row.hidden = d <= 0;
+  $('#cartMegaDiscount').textContent = '−' + fmt(d);
+  const lbl = $('#lblMegaDiscount');
+  if (lbl) lbl.textContent = t('mega_sale_discount') + (state.megaPreview && state.megaPreview.pct ? ' ' + state.megaPreview.pct + '%' : '');
+  const total = $('#cartTotal');
+  if (total) total.textContent = fmt(cartTotal());
+}
 function updateCartBadge() {
   const n = cartCount();
   const badge = $('#navCartCount');
@@ -964,6 +1174,7 @@ function applyI18n() {
   $('#lblCheckinDiscount').textContent = t('checkin_discount');
   $('#lblPromoDiscount').textContent = t('promo_discount');
   $('#lblRevlonDiscount').textContent = t('revlon_discount');
+  $('#lblMegaDiscount').textContent = t('mega_sale_discount');
   $('#lblTotal').textContent = t('total');
   $('#checkoutBtn').textContent = t('checkout');
   $('#homeMoreBtn').textContent = t('more');
@@ -974,6 +1185,7 @@ function applyI18n() {
   $$('[data-viewall]').forEach((b) => { b.textContent = t('view_all'); });
   refreshAuthUI();
   renderCart();
+  repaintMegaStrip(); // fb115: strip + sheet copy follow the language
 }
 
 /* ---------------- views / nav ---------------- */
@@ -1159,6 +1371,10 @@ function cardHTML(p) {
   // is). A product with any option on sale (or the fb99 flag case) still
   // gets a plain Sale badge.
   const selSale = hasOpts ? optionSalePrice(selOpt) : null;
+  // fb115: Mega Sale — 12% off the selected option (or the single price)
+  // for official brands in the window, unless another promo already
+  // discounts the line. The badge + struck price follow the mega price.
+  const selMega = hasOpts ? megaSaleLinePrice(p, selOpt) : megaSaleLinePrice(p, null);
   const hasSale = hasOpts
     ? selSale != null
     : (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price));
@@ -1168,27 +1384,31 @@ function cardHTML(p) {
   // plain Sale badge so customers can see it is on sale.
   // fb113: Revlon bundle products have no sale_price either (the discount is
   // bundle-only, 2+ sticks) — same plain badge, never a % badge.
-  const hasSaleFlag = !hasSale && ((hasOpts && p.options.some((o) => optionSalePrice(o) != null)) || (p.sale_featured && p.sale_price != null && p.sale_price !== '') || p.revlon_bundle);
+  const hasSaleFlag = !hasSale && ((hasOpts && p.options.some((o) => optionSalePrice(o) != null)) || (p.sale_featured && p.sale_price != null && p.sale_price !== '') || p.revlon_bundle || (hasOpts && p.options.some((o) => megaSaleLinePrice(p, o) != null)));
   const img = p.image_url
     ? '<img src="' + esc(p.image_url) + '" alt="' + esc(p.name) + '" loading="lazy" onerror="imgFallback(this)">'
     : '<span class="img-placeholder">' + esc(t('no_image')) + '</span>';
   const priceHTML = hasOpts
     ? (selSale != null
       ? '<span class="was">' + fmt(selOpt.price) + '</span><span class="price-now">' + fmt(selSale) + '</span>'
-      : '<span class="price-now">' + fmt(optionPrice(selOpt)) + '</span>')
+      : (selMega != null
+        ? '<span class="was">' + fmt(selOpt.price) + '</span><span class="price-now">' + fmt(selMega) + '</span>'
+        : '<span class="price-now">' + fmt(optionPrice(selOpt)) + '</span>'))
     : (hasSale
       ? '<span class="was">' + fmt(p.price) + '</span><span class="price-now">' + fmt(p.sale_price) + '</span>'
-      : '<span class="price-now">' + fmt(price) + '</span>');
+      : (selMega != null
+        ? '<span class="was">' + fmt(p.price) + '</span><span class="price-now">' + fmt(selMega) + '</span>'
+        : '<span class="price-now">' + fmt(price) + '</span>'));
   const wished = isWished(p.id);
   return '<article class="card' + (p.in_stock ? '' : ' soldout') + '">' +
     '<div class="card-img-wrap"><button type="button" class="card-img" data-open="' + esc(String(p.id)) + '" aria-label="' + esc(p.name) + '">' + img + '</button>' +
-    (hasSale ? '<span class="sale-badge">−' + salePct + '%</span>' : (hasSaleFlag ? '<span class="sale-badge">' + esc(t('sale')) + '</span>' : '')) +
+    (selMega != null ? '<span class="sale-badge">' + esc(t('mega_sale_badge')) + '</span>' : (hasSale ? '<span class="sale-badge">−' + salePct + '%</span>' : (hasSaleFlag ? '<span class="sale-badge">' + esc(t('sale')) + '</span>' : ''))) +
     '<button type="button" class="wish-btn' + (wished ? ' active' : '') + '" data-wish="' + esc(String(p.id)) + '" aria-label="' + esc(t(wished ? 'wish_remove' : 'wish_add')) + '">' + (wished ? '♥' : '♡') + '</button></div>' +
     '<div class="card-body">' +
     '<span class="card-brand">' + esc(p.brand || '') + '</span>' +
     '<button type="button" class="card-name" data-open="' + esc(String(p.id)) + '" style="background:none;border:none;padding:0;text-align:left;font:inherit;color:inherit"><span>' + esc(p.name) + '</span></button>' +
     '<span class="card-price" data-cardprice="' + esc(String(p.id)) + '">' + priceHTML + '</span>' +
-    (hasOpts ? '<div class="card-opts">' + p.options.map((o) => '<button type="button" class="chip' + (o.label === selOpt.label ? ' active' : '') + '" data-opt="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" data-price="' + optionPrice(o) + '"' + (o.in_stock ? '' : ' disabled') + '>' + esc(o.label) + '</button>').join('') + '</div>' : '') +
+    (hasOpts ? '<div class="card-opts">' + p.options.map((o) => '<button type="button" class="chip' + (o.label === selOpt.label ? ' active' : '') + '" data-opt="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" data-price="' + (megaSaleLinePrice(p, o) != null ? megaSaleLinePrice(p, o) : optionPrice(o)) + '"' + (o.in_stock ? '' : ' disabled') + '>' + esc(o.label) + '</button>').join('') + '</div>' : '') +
     '<span class="badge ' + (p.in_stock ? 'in' : 'out') + '">' + esc(p.in_stock ? t('in_stock') : t('out_stock')) + '</span>' +
     '<div class="card-action" data-action="' + esc(String(p.id)) + '">' + cardActionHTML(p) + '</div>' +
     '</div></article>';
@@ -1235,17 +1455,21 @@ function applyCardOption(card, pid, label, price) {
   if (card && p) {
     const opt = (p.options || []).find((o) => o.label === label) || null;
     const sale = opt ? optionSalePrice(opt) : null;
+    const mega = opt ? megaSaleLinePrice(p, opt) : null; // fb115
     const pe = card.querySelector('[data-cardprice]');
     if (pe) pe.innerHTML = sale != null
       ? '<span class="was">' + fmt(opt.price) + '</span><span class="price-now">' + fmt(sale) + '</span>'
-      : '<span class="price-now">' + fmt(price) + '</span>';
+      : (mega != null
+        ? '<span class="was">' + fmt(opt.price) + '</span><span class="price-now">' + fmt(mega) + '</span>'
+        : '<span class="price-now">' + fmt(price) + '</span>');
     const wrap = card.querySelector('.card-img-wrap');
     const oldBadge = wrap ? wrap.querySelector('.sale-badge') : null;
     if (oldBadge) oldBadge.remove();
     if (wrap && p.options && p.options.length) {
       let badge = null;
-      if (sale != null) badge = '−' + Math.round((1 - sale / Number(opt.price)) * 100) + '%';
-      else if (p.options.some((o) => optionSalePrice(o) != null) || (p.sale_featured && p.sale_price != null && p.sale_price !== '')) badge = t('sale');
+      if (mega != null) badge = t('mega_sale_badge');
+      else if (sale != null) badge = '−' + Math.round((1 - sale / Number(opt.price)) * 100) + '%';
+      else if (p.options.some((o) => optionSalePrice(o) != null) || (p.sale_featured && p.sale_price != null && p.sale_price !== '') || p.options.some((o) => megaSaleLinePrice(p, o) != null)) badge = t('sale');
       if (badge) {
         const el = document.createElement('span');
         el.className = 'sale-badge';
@@ -1414,7 +1638,7 @@ function updateHomeMeta(total) {
   const parts = [total + ' ' + t('results')];
   if (state.brandFilter) parts.push(state.brandFilter);
   if (state.typeFilter) parts.push(typeLabel(state.typeFilter));
-  if (state.sectionFilter) parts.push(t(state.sectionFilter === 'best' ? 'best' : 'sale'));
+  if (state.sectionFilter) parts.push(state.sectionFilter === 'mega' ? 'MEGA SALE' : t(state.sectionFilter === 'best' ? 'best' : 'sale'));
   if (state.searchQuery) parts.push('“' + state.searchQuery + '”');
   meta.textContent = parts.join(' — ');
   if (clearBtn) clearBtn.hidden = false;
@@ -1525,9 +1749,16 @@ function renderDetail() {
   let optsHTML = '';
   if (p.options && p.options.length) {
     optsHTML = '<div class="field"><label>' + esc(t('select_option')) + '</label><div class="opt-row">' +
-      p.options.map((o) =>
-        '<button type="button" class="opt-btn' + (state.detailOption === o.label ? ' active' : '') + '" data-opt="' + esc(o.label) + '"' + (o.in_stock ? '' : ' disabled') + '>' +
-        esc(o.label) + ' — ' + (optionSalePrice(o) != null ? '<span class="was">' + fmt(o.price) + '</span> ' + fmt(optionSalePrice(o)) : fmt(o.price)) + '</button>').join('') +
+      p.options.map((o) => {
+        // fb115: show the 12%-off price (with the original struck through)
+        // while the sale is live; an option already on sale keeps its sale.
+        const oMega = megaSaleLinePrice(p, o);
+        const oPrice = optionSalePrice(o) != null
+          ? '<span class="was">' + fmt(o.price) + '</span> ' + fmt(optionSalePrice(o))
+          : (oMega != null ? '<span class="was">' + fmt(o.price) + '</span> ' + fmt(oMega) : fmt(o.price));
+        return '<button type="button" class="opt-btn' + (state.detailOption === o.label ? ' active' : '') + '" data-opt="' + esc(o.label) + '"' + (o.in_stock ? '' : ' disabled') + '>' +
+        esc(o.label) + ' — ' + oPrice + '</button>';
+      }).join('') +
       '</div></div>';
   }
   // fb99: same plain-Sale fallback as the card — a Sale ★ product whose
@@ -1539,12 +1770,16 @@ function renderDetail() {
   // the same plain badge.
   const dOpt = selectedOptionObj();
   const dSale = dOpt ? optionSalePrice(dOpt) : null;
+  const dMega = dOpt ? megaSaleLinePrice(p, dOpt) : megaSaleLinePrice(p, null); // fb115
   const dAnyOptSale = Array.isArray(p.options) && p.options.some((o) => optionSalePrice(o) != null);
+  const dAnyMega = Array.isArray(p.options) ? p.options.some((o) => megaSaleLinePrice(p, o) != null) : (megaSaleLinePrice(p, null) != null); // fb115
   const dProdSale = p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
   const dProdPct = dProdSale ? Math.round((1 - Number(p.sale_price) / Number(p.price)) * 100) : 0;
-  const detailSaleBadge = (dSale != null || (!dOpt && dProdSale))
+  const detailSaleBadge = (dMega != null)
+    ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('mega_sale_badge')) + '</span>'
+    : ((dSale != null || (!dOpt && dProdSale))
     ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">−' + (dSale != null ? Math.round((1 - dSale / Number(dOpt.price)) * 100) : dProdPct) + '% ' + esc(t('sale')) + '</span>'
-    : ((dAnyOptSale || (p.sale_featured && p.sale_price != null && p.sale_price !== '') || p.revlon_bundle) ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : '');
+    : ((dAnyOptSale || dAnyMega || (p.sale_featured && p.sale_price != null && p.sale_price !== '') || p.revlon_bundle) ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : ''));
   $('#detailBody').innerHTML =
     '<div class="card-img">' + img + '</div>' +
     '<div class="detail-brand">' + esc(p.brand || '') + '</div>' +
@@ -1573,13 +1808,17 @@ function renderStickyBar() {
   const bar = $('#detailStickyBar');
   if (!p) { bar.innerHTML = ''; return; }
   const opt = selectedOptionObj();
-  const price = opt ? optionPrice(opt) : unitPrice(p);
+  // fb115: show the 12%-off price (with the original struck through) while
+  // the sale is live; the cart line still takes the effective price and the
+  // mega discount comes off as its own row (like Medicube/Revlon).
+  const mega = opt ? megaSaleLinePrice(p, opt) : megaSaleLinePrice(p, null);
+  const price = mega != null ? mega : (opt ? optionPrice(opt) : unitPrice(p));
   const available = opt ? opt.in_stock : p.in_stock;
   // No options + a sale price: show the original price struck through.
   // fb111: strike the original OPTION price too when that option is on sale.
   const origPrice = opt
-    ? (optionSalePrice(opt) != null ? Number(opt.price) : null)
-    : (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price) ? Number(p.price) : null);
+    ? (optionSalePrice(opt) != null ? Number(opt.price) : (mega != null ? Number(opt.price) : null))
+    : (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price) ? Number(p.price) : (mega != null ? Number(p.price) : null));
   const inCart = cartQtyFor(p.id, state.detailOption);
   if (inCart > 0) {
     // fb96: this option is already in the cart — show the cart qty stepper
@@ -1662,6 +1901,7 @@ function renderCart() {
   $('#cartDiscount').textContent = '−' + fmt(disc);
   paintVipRow();
   paintPromoRow(); // fb100
+  paintMegaRow(); // fb115
   // fix-batch-93: check-in discount row (only when coupons are picked).
   const chk = checkinDiscount();
   const chkRow = $('#cartCheckinRow');
@@ -1672,6 +1912,7 @@ function renderCart() {
   refreshVipPreview();
   refreshPromoPreview(); // fb100
   refreshRevlonPreview(); // fb112
+  refreshMegaPreview(); // fb115
   $('#cartTotal').textContent = fmt(cartTotal());
   $('#checkoutBtn').disabled = state.cart.length === 0;
   const cm = $('#couponMsg');
@@ -2525,6 +2766,7 @@ function checkoutTotalsHtml() {
     (vipDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('vip_discount')) + (state.vipPreview && state.vipPreview.pct ? ' ' + state.vipPreview.pct + '%' : '') + '</span><span>−' + fmt(vipDiscount()) + '</span></div>' : '') +
     (promoDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('promo_discount')) + (state.promoPreview && state.promoPreview.pct ? ' ' + state.promoPreview.pct + '%' : '') + '</span><span>−' + fmt(promoDiscount()) + '</span></div>' : '') +
     (revlonDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('revlon_discount')) + '</span><span>−' + fmt(revlonDiscount()) + '</span></div>' : '') +
+    (megaDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('mega_sale_discount')) + (state.megaPreview && state.megaPreview.pct ? ' ' + state.megaPreview.pct + '%' : '') + '</span><span>−' + fmt(megaDiscount()) + '</span></div>' : '') +
     (checkinDiscount() > 0 ? '<div class="order-summary-line"><span>' + esc(t('checkin_discount')) + '</span><span>−' + fmt(checkinDiscount()) + '</span></div>' : '') +
     '<div class="order-summary-line grand"><span>' + esc(t('total')) + '</span><span>' + fmt(cartTotal()) + '</span></div>' +
     '<div class="delivery-line" id="coDeliveryLine">' + esc(t(DELIVERY[state.co.delivery].noteKey)) + '</div>' +
@@ -2971,6 +3213,7 @@ async function openOrderDetail(id) {
       ((o.checkin_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('checkin_discount')) + '</span><span>−' + fmt(o.checkin_discount) + '</span></div>' : '') +
       ((o.promo_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('promo_discount')) + (o.promo_pct ? ' ' + o.promo_pct + '%' : '') + '</span><span>−' + fmt(o.promo_discount) + '</span></div>' : '') +
       ((o.revlon_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('revlon_discount')) + '</span><span>−' + fmt(o.revlon_discount) + '</span></div>' : '') +
+      ((o.mega_sale_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('mega_sale_discount')) + (o.mega_sale_pct ? ' ' + o.mega_sale_pct + '%' : '') + '</span><span>−' + fmt(o.mega_sale_discount) + '</span></div>' : '') +
       '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(o.total) + '</strong></div>' +
       '<div class="delivery-line">' + esc(o.delivery_note || (o.delivery_fee != null && o.delivery_fee > 0 ? t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery') : '')) + '</div>' +
       // fix-batch-87 (2): the transfer screenshot — uploaded at checkout,
@@ -3351,6 +3594,7 @@ async function renderManualOrder(body) {
     (vipDiscount > 0 ? '<div class="line"><span>' + esc(t('vip_discount')) + (p && p.vip_pct ? ' ' + p.vip_pct + '%' : '') + '</span><span>−' + fmt(vipDiscount) + '</span></div>' : '') +
     (p && (p.promo_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('promo_discount')) + (p.promo_pct ? ' ' + p.promo_pct + '%' : '') + '</span><span>−' + fmt(p.promo_discount) + '</span></div>' : '') +
     (p && (p.revlon_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('revlon_discount')) + '</span><span>−' + fmt(p.revlon_discount) + '</span></div>' : '') +
+    (p && (p.mega_sale_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('mega_sale_discount')) + (p.mega_sale_pct ? ' ' + p.mega_sale_pct + '%' : '') + '</span><span>−' + fmt(p.mega_sale_discount) + '</span></div>' : '') +
     '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(total) + '</strong></div>' +
     '<div class="delivery-line">' + esc(deliveryLabel(m.delivery)) + ' — ' + esc(t(DELIVERY[m.delivery].noteKey)) + '</div>' +
     '<div class="line"><span>' + esc(t('payment')) + '</span><span>' + esc(t(m.payment)) + (m.payment === 'transfer' ? ' — ' + esc(t(m.transferStatus === 'paid' ? 'mo_transfer_paid' : 'mo_transfer_pending')) : '') + '</span></div>' +
@@ -3573,6 +3817,7 @@ async function openAdminOrder(id) {
       ((o.checkin_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('checkin_discount')) + '</span><span>−' + fmt(o.checkin_discount) + '</span></div>' : '') +
       ((o.promo_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('promo_discount')) + (o.promo_pct ? ' ' + o.promo_pct + '%' : '') + '</span><span>−' + fmt(o.promo_discount) + '</span></div>' : '') +
       ((o.revlon_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('revlon_discount')) + '</span><span>−' + fmt(o.revlon_discount) + '</span></div>' : '') +
+      ((o.mega_sale_discount || 0) > 0 ? '<div class="line"><span>' + esc(t('mega_sale_discount')) + (o.mega_sale_pct ? ' ' + o.mega_sale_pct + '%' : '') + '</span><span>−' + fmt(o.mega_sale_discount) + '</span></div>' : '') +
       '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(o.total) + '</strong></div>' +
       '<div class="delivery-line">' + esc(o.delivery_note || (o.delivery_fee != null && o.delivery_fee > 0 ? t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery') : '')) + '</div>' +
       shotSection +
@@ -3924,6 +4169,7 @@ function voucherPrintHTML(o, vipScan, showVipScan, printedBy) {
   if (o.checkin_discount) lines.push(row(t('checkin_discount'), '−' + fmt(o.checkin_discount)));
   if (o.promo_discount) lines.push(row(t('promo_discount') + (o.promo_pct ? ' ' + o.promo_pct + '%' : ''), '−' + fmt(o.promo_discount)));
   if (o.revlon_discount) lines.push(row(t('revlon_discount'), '−' + fmt(o.revlon_discount)));
+  if (o.mega_sale_discount) lines.push(row(t('mega_sale_discount') + (o.mega_sale_pct ? ' ' + o.mega_sale_pct + '%' : ''), '−' + fmt(o.mega_sale_discount)));
   lines.push('<div class="vp-row vp-total"><span>' + esc(t('total')) + '</span><span>' + esc(fmt(o.total)) + '</span></div>');
   if (o.delivery_fee != null && o.delivery_fee > 0) lines.push('<div class="vp-center">' + esc(t('delivery_fee') + ' ' + fmt(o.delivery_fee) + ' — ' + t('pay_on_delivery')) + '</div>');
   if (o.note) lines.push('<div class="vp-note"><strong>' + esc(t('order_note')) + ':</strong> ' + esc(o.note) + '</div>');
@@ -5536,6 +5782,10 @@ function wire() {
   $('#checkinRow').addEventListener('click', openCheckin);
   $('#checkinClose').addEventListener('click', () => closeOverlay('#checkinOverlay', '#checkinModal'));
   $('#checkinOverlay').addEventListener('click', (ev) => { if (ev.target === $('#checkinOverlay')) closeOverlay('#checkinOverlay', '#checkinModal'); });
+  // fb115: Mega Sale strip tap opens the detail sheet; ✕ and backdrop close it.
+  $('#megaSaleStrip').addEventListener('click', openMegaSheet);
+  $('#megaClose').addEventListener('click', () => closeOverlay('#megaOverlay', '#megaModal'));
+  $('#megaOverlay').addEventListener('click', (ev) => { if (ev.target === $('#megaOverlay')) closeOverlay('#megaOverlay', '#megaModal'); });
   $('#notifBell').addEventListener('click', openNotifications);
   $('#notifClose').addEventListener('click', () => closeOverlay('#notifOverlay', '#notifModal'));
   // Foreground push banner (fix-batch-31): tap → that order (or the
@@ -5650,10 +5900,15 @@ function wire() {
     if (hasOpts) {
       const opt = p.options.find((o) => o.in_stock) || p.options[0];
       const s = optionSalePrice(opt);
-      return s != null ? '<span class="was">' + fmt(opt.price) + '</span>' + fmt(s) : fmt(optionPrice(opt));
+      if (s != null) return '<span class="was">' + fmt(opt.price) + '</span>' + fmt(s);
+      const mg = megaSaleLinePrice(p, opt); // fb115
+      if (mg != null) return '<span class="was">' + fmt(opt.price) + '</span>' + fmt(mg);
+      return fmt(optionPrice(opt));
     }
     const hasSale = p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
     if (hasSale) return '<span class="was">' + fmt(p.price) + '</span>' + fmt(p.sale_price);
+    const mg = megaSaleLinePrice(p, null); // fb115
+    if (mg != null) return '<span class="was">' + fmt(p.price) + '</span>' + fmt(mg);
     return fmt(displayPrice(p));
   };
   const paintSuggest = (items, q) => {
@@ -6114,6 +6369,8 @@ async function init() {
   await loadShopInfo();
   await loadBrands();
   await loadTypes();
+  await refreshMegaSale(); // fb115: server time for the countdown + prices
+  megaStripTimer = setInterval(paintMegaStrip, 1000);
   loadHome();
 }
 document.addEventListener('DOMContentLoaded', init);
