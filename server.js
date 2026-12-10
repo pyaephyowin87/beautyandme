@@ -1127,6 +1127,65 @@ app.post('/api/me/address', authMiddleware, async (req, res, next) => {
   } catch (err) { return next(err); }
 });
 
+// fix-batch-114 (Pyae 2026-12-10): a logged-in customer deletes their OWN
+// account (Apple Guideline 5.1.1(v) — in-app account deletion, required
+// before the App Store submission). Only the owner account is refused;
+// customers WITH orders or VIP are NOT refused — their past orders stay
+// as shop business records with customer PII anonymised (name/phone/
+// address/email → 'Deleted account' / blank), and their check-in data +
+// personally-scoped coupons are deleted with the account. Devices,
+// notifications and reset tokens are deleted too (same cleanup as the
+// admin user-delete, fix-batch-71).
+app.delete('/api/me', authMiddleware, async (req, res, next) => {
+  try {
+    const phone = normalizePhone(req.user.phone);
+    if (phone === MANAGER_PHONE) return res.status(400).json({ error: 'cannot_delete_owner' });
+    const user = await store.getUserByPhone(phone);
+    if (!user) return res.status(404).json({ error: 'user_not_found' });
+    // Past orders stay, but the customer must no longer be identifiable
+    // from them.
+    const orders = await store.listOrders();
+    let anonymised = 0;
+    for (const o of orders) {
+      if (!o) continue;
+      const oPhone = normalizePhone((o.customer && o.customer.phone) || o.user_phone || '');
+      if (oPhone !== phone) continue;
+      if (o.customer) {
+        o.customer.name = 'Deleted account';
+        o.customer.phone = '';
+        o.customer.address = '';
+        if (o.customer.email !== undefined) o.customer.email = '';
+      }
+      if (o.user_phone) o.user_phone = '';
+      await store.saveOrder(o);
+      anonymised++;
+    }
+    // Coupons scoped to this customer only (check-in rewards + personal
+    // coupons) are deleted; shared coupons are untouched.
+    const coupons = await store.listCoupons();
+    let deletedCoupons = 0;
+    for (const c of coupons) {
+      if (!c || !Array.isArray(c.customers) || c.customers.length !== 1) continue;
+      if (normalizePhone(c.customers[0]) !== phone) continue;
+      await store.deleteCoupon(c.code);
+      deletedCoupons++;
+    }
+    const deletedNotifications = await store.deleteNotificationsForUser(phone);
+    const deletedTokens = await store.deleteDeviceTokensForUser(phone);
+    const deletedResetTokens = await store.deleteResetTokensForUser(phone);
+    const deletedCheckins = await store.deleteCheckinsForUser(phone);
+    await store.deleteUser(phone);
+    for (const key of ['managers', 'sale_staff']) {
+      const list = (await store.getSetting(key)) || [];
+      if (Array.isArray(list) && list.includes(phone)) {
+        await store.setSetting(key, list.filter((p) => p !== phone));
+      }
+    }
+    await logActivity(req, 'account_delete_self', 'user', phone, `account deleted by customer (${phone})`);
+    return res.json({ ok: true, anonymised_orders: anonymised, deleted_coupons: deletedCoupons, deleted_notifications: deletedNotifications, deleted_tokens: deletedTokens, deleted_reset_tokens: deletedResetTokens, deleted_checkins: deletedCheckins });
+  } catch (err) { return next(err); }
+});
+
 // Logged-in customer adds, changes or clears their second (contact-only)
 // phone number (My Account, fix-batch-103). NOT a login — the primary
 // phone stays the account identity. Guardrails: valid Myanmar number,

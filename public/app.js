@@ -76,6 +76,10 @@ const I18N = {
     clear_filters: 'ဖယ်မယ်',
     search_ph: 'ရှာဖွေမည်…', search_btn: 'ရှာမယ်', search_all_for: '“{q}” ကို အကုန်ရှာမယ်',
     cart: 'ခြင်းတောင်း', login: 'အကောင့် ဝင်မယ်', logout: 'ထွက်မယ်', account: 'အကောင့်',
+    delete_account: 'အကောင့်ဖျက်မယ်',
+    delete_account_hint: 'အကောင့်ဖျက်လိုက်ရင် သင့်အမည်၊ ဖုန်း၊ လိပ်စာ၊ VIP နှင့် coupon များ အားလုံး ဖျက်သွားပါမည်။ မှာယူမှုမှတ်တမ်းများကိုမူ ဆိုင်မှတ်တမ်းအတွက် ကိုယ်ရေးအချက်အလက် မပါဘဲ သိမ်းထားပါမည်။ ဖျက်ပြီးရင် ပြန်ယူလို့မရပါ။',
+    delete_account_confirm: 'အကောင့်ကို တကယ် ဖျက်မှာလား? အကောင့်၊ VIP နဲ့ coupon တွေ အားလုံး ပျောက်သွားမယ်။ ပြန်ယူလို့မရပါ။',
+    delete_account_done: 'အကောင့်ဖျက်ပြီးပါပြီ',
     hero_tag: 'အလှအပ ပစ္စည်းများ — စိတ်ချယုံကြည်ရသော K-Beauty ဆိုင်',
     hero_banner: 'Hero banner ပုံ', hero_banner_hint: 'Home အပေါ်ဆုံး box မှာ ပြမယ့် ပုံ — promotion ပုံ တင်လို့ရတယ်။ ပုံ မရှိရင် စာပဲ ပြမယ်။', hero_upload: 'ပုံ တင်မယ်', hero_change: 'ပုံ ပြောင်းမယ်', hero_remove: 'ပုံ ဖြုတ်မယ်', hero_no_image: 'ပုံ မရှိသေးပါ', hero_saved: 'သိမ်းပြီးပါပြီ',
     best: 'အရောင်းရဆုံး', sale: 'လျှော့ဈေး', new: 'ပစ္စည်းအသစ်', all: 'ပစ္စည်းအားလုံး',
@@ -333,6 +337,10 @@ const I18N = {
     clear_filters: 'Clear',
     search_ph: 'Search…', search_btn: 'Search', search_all_for: 'Search all for “{q}”',
     cart: 'Cart', login: 'Log in', logout: 'Log out', account: 'Account',
+    delete_account: 'Delete my account',
+    delete_account_hint: 'Deleting your account removes your name, phone, address, VIP membership and coupons. Order records are kept for shop records without your personal details. This cannot be undone.',
+    delete_account_confirm: 'Really delete your account? Your account, VIP membership and coupons will be gone. This cannot be undone.',
+    delete_account_done: 'Your account has been deleted',
     hero_tag: 'Trusted K-Beauty shop — beauty products you can rely on',
     hero_banner: 'Hero banner image', hero_banner_hint: 'Image shown in the top box on Home — use it for promotions. Without an image, the text shows instead.', hero_upload: 'Upload image', hero_change: 'Change image', hero_remove: 'Remove image', hero_no_image: 'No image yet', hero_saved: 'Saved',
     best: 'Best Sellers', sale: 'Sale', new: 'New Arrivals', all: 'All Products',
@@ -2577,11 +2585,25 @@ function renderAccount() {
     '<div class="checkout-card"><h3>' + esc(t('forgot_password')) + '</h3>' +
     '<p class="hint">' + esc(t('forgot_help')) + '</p>' +
     '<div style="margin-top:10px"><a class="btn btn-outline" href="https://m.me/beautyandme117" target="_blank" rel="noopener">Messenger</a></div>' +
+    '</div>' +
+    // fix-batch-114: in-app account deletion (Apple Guideline 5.1.1(v)).
+    // Danger zone at the bottom of My Account, with a confirm dialog.
+    '<div class="checkout-card acct-card"><h3>' + esc(t('delete_account')) + '</h3>' +
+    '<p class="hint">' + esc(t('delete_account_hint')) + '</p>' +
+    '<div style="margin-top:10px"><button class="btn btn-outline" type="button" id="acctDeleteBtn" style="color:#c0392b;border-color:#e5b8b8">' + esc(t('delete_account')) + '</button></div>' +
     '</div>';
   $('#accountOrdersBtn').addEventListener('click', () => showView('orders'));
   $('#accountLogoutBtn').addEventListener('click', () => { if (window.confirm(t('logout') + '?')) logout(); });
   $('#acctEmailBtn').addEventListener('click', saveAccount);
   $('#pwChangeBtn').addEventListener('click', changePassword);
+  $('#acctDeleteBtn').addEventListener('click', async () => {
+    if (!window.confirm(t('delete_account_confirm'))) return;
+    try {
+      await api('/me', { method: 'DELETE', idempotent: true });
+      toast(t('delete_account_done'));
+      logout();
+    } catch (e) { toast((e && e.data && e.data.error) || t('error_load')); }
+  });
   loadVipCard();
 }
 // VIP card on My Account (fix-batch-52): pink-purple card with the member
