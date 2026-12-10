@@ -3349,21 +3349,32 @@ app.patch('/api/manage/users/:phone/password', authMiddleware, managerMiddleware
 // 23:59:59 UTC so the card stays valid through the whole expiry date in
 // Yangon time. Every expiry change is logged (vip_expiry_update).
 // fix-batch-90: managers may GRANT a VIP card (Pyae 2026-12-02) —
-// revoke, expiry edits and birthday edits stay owner-only, so the
+// revoke and expiry edits stay owner-only, so the
 // route is manager-gated and the handler enforces the split below.
+// fix-batch-109 (Pyae 2026-12-10): a manager may also set a birthday,
+// but ONLY the first time (the customer has none yet) — at a first
+// grant, or on its own for an existing VIP with no birthday. Changing
+// an existing birthday stays owner-only (else the +3% birthday extra
+// could be farmed by moving the birthday every month). Every birthday
+// change is logged (vip_birthday_update) so the owner can audit it.
 app.patch('/api/manage/users/:phone/vip', authMiddleware, managerMiddleware, async (req, res, next) => {
   try {
     const phone = normalizePhone(req.params.phone);
     const user = await store.getUserByPhone(phone);
     if (!user) return res.status(404).json({ error: 'user_not_found' });
     const b = req.body || {};
-    // A manager may only do a pure first grant: is_vip true, no birthday
-    // field, and the customer is not already a VIP. Everything else
-    // (revoke, expiry-only edit, birthday edit, re-granting a VIP) is
+    // A manager may only do a pure first grant (optionally with a
+    // first-time birthday), or a first-time birthday set on an existing
+    // VIP with no birthday. Everything else (revoke, expiry-only edit,
+    // changing an existing birthday, re-granting with a birthday) is
     // owner-only.
     const isOwner = req.user && req.user.phone === MANAGER_PHONE;
-    const isPureGrant = b.is_vip === true && b.vip_birthday === undefined && !user.is_vip;
-    if (!isOwner && !isPureGrant) return res.status(403).json({ error: 'forbidden' });
+    const bdayVal = b.vip_birthday !== undefined ? String(b.vip_birthday || '').trim() : undefined;
+    const bdayFirstSet = bdayVal !== undefined && bdayVal !== '' && !user.vip_birthday;
+    const isPureGrant = b.is_vip === true && !user.is_vip && (bdayVal === undefined || bdayFirstSet);
+    const isBdayFirstSet = user.is_vip && b.is_vip === undefined && b.vip_until === undefined && bdayFirstSet;
+    if (!isOwner && !isPureGrant && !isBdayFirstSet) return res.status(403).json({ error: 'forbidden' });
+    const oldBday = user.vip_birthday || null;
     const settings = await getVipSettings();
     const wasActive = isVipActive(user);
     const oldUntil = user.vip_until || null;
@@ -3409,6 +3420,11 @@ app.patch('/api/manage/users/:phone/vip', authMiddleware, managerMiddleware, asy
       await logActivity(req, 'vip_revoke', 'user', phone, `${user.name || phone} — VIP revoked`);
     } else if (explicitUntil && user.is_vip && wasActive && oldUntil !== user.vip_until) {
       await logActivity(req, 'vip_expiry_update', 'user', phone, `${user.name || phone} — VIP until ${user.vip_until.slice(0, 10)} (was ${oldUntil ? oldUntil.slice(0, 10) : '—'})`);
+    }
+    // fix-batch-109: every birthday change is logged, so the owner can
+    // audit a manager's first-time birthday set.
+    if (b.vip_birthday !== undefined && (user.vip_birthday || null) !== (oldBday || null)) {
+      await logActivity(req, 'vip_birthday_update', 'user', phone, `${user.name || phone} — birthday ${user.vip_birthday || '—'} (was ${oldBday || '—'})`);
     }
     return res.json({ phone: user.phone, is_vip: !!user.is_vip, vip_until: user.vip_until || null, vip_code: user.vip_code || null, vip_birthday: user.vip_birthday || null });
   } catch (err) { return next(err); }
