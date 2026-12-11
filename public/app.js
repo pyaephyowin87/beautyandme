@@ -5266,19 +5266,24 @@ async function openAddProduct() {
   const addOptRow = () => {
     const row = document.createElement('div');
     row.className = 'ap-opt-row';
-    row.style.cssText = 'display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap';
+    // fb123: same deterministic pattern as the catalog option rows —
+    // label + price/sale/limit/stock on line 1 (label own line on
+    // phones, boxes shrink instead of wrapping), barcode + 📷 + ✕ on
+    // their own line below. Layout lives in styles.css (.ap-opt-row).
     row.innerHTML =
-      '<input type="text" data-aplabel placeholder="' + esc(t('option_label')) + '" style="flex:1;min-width:0;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
-      '<input type="number" min="1" step="500" data-apprice placeholder="Ks" style="width:92px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
+      '<input type="text" data-aplabel placeholder="' + esc(t('option_label')) + '" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
+      '<input type="number" min="1" step="500" data-apprice placeholder="Ks" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       // fb111: each new option can carry its own sale price.
-      '<input type="number" min="0" step="500" data-apsale placeholder="' + esc(t('sale_price')) + '" style="width:92px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
+      '<input type="number" min="0" step="500" data-apsale placeholder="' + esc(t('sale_price')) + '" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       // fb118: each new option can carry its own sale limit.
-      '<input type="number" min="1" step="1" data-aplmit placeholder="' + esc(t('sale_limit_qty')) + '" style="width:64px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
-      '<input type="number" min="0" step="1" data-apstock placeholder="—" style="width:64px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
-      '<input type="text" data-apsku placeholder="SKU" style="width:110px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
+      '<input type="number" min="1" step="1" data-aplmit placeholder="' + esc(t('sale_limit_qty')) + '" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
+      '<input type="number" min="0" step="1" data-apstock placeholder="—" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
+      '<span class="ap-opt-skuwrap">' +
+      '<input type="text" data-apsku placeholder="SKU" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       // fb119: each new option gets its own 📷 scan button, like #apSku.
       (window.Html5Qrcode ? '<button type="button" data-apscansku title="' + esc(t('scan_title')) + '" style="border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:8px 10px;font-size:14px;flex:none">📷</button>' : '') +
-      '<button type="button" data-aprm style="border:0;background:none;color:var(--muted);font-size:16px;padding:0 4px">✕</button>';
+      '<button type="button" data-aprm style="border:0;background:none;color:var(--muted);font-size:16px;padding:0 4px;flex:none">✕</button>' +
+      '</span>';
     row.querySelector('[data-aprm]').addEventListener('click', () => { row.remove(); syncApSaleField(); });
     // fb119: scan fills THIS row's SKU input (rows are added/removed
     // dynamically, so the handler is attached per row at creation).
@@ -5529,16 +5534,26 @@ function paintMgCatalog() {
         // fb111: a fourth input — the option's OWN sale price.
         // fb118: a fifth input — the option's OWN sale limit qty, with
         // the sold count beside it when a limit is set.
+        // fb123: deterministic rows on every screen (Pyae's iPhone /
+        // Android / desktop screenshots all wrapped differently):
+        // label + price/sale/limit/stock on line 1 (label own line on
+        // phones, the 4 boxes always one row), barcode + 📷 together
+        // on their own line below, like individual products. The sold
+        // note gets its own line under the numeric row so it can never
+        // break the 4-across row. Layout lives in styles.css
+        // (.mg-opt-skuwrap / .mg-opt-sold).
         '<div class="mg-opt-row"><span class="mg-opt-label">' + esc(o.label) + '</span>' +
         '<input class="mg-opt-price" type="number" min="1" step="500" value="' + o.price + '" data-optprice="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
         '<input class="mg-opt-sale" type="number" min="0" step="500" value="' + (o.sale_price != null ? o.sale_price : (oi === optionSalePrefillIdx(p) ? p.sale_price : '')) + '" placeholder="—" title="' + esc(t('sale_price')) + '" data-optsale="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
         '<input class="mg-opt-limit" type="number" min="1" step="1" value="' + (o.sale_limit_qty != null ? o.sale_limit_qty : '') + '" placeholder="—" title="' + esc(t('sale_limit_qty')) + '" data-optlimit="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
-        (o.sale_limit_qty != null ? '<span style="font-size:11px;color:var(--muted)">' + esc(t('sale_sold_of').replace('{s}', String(o.sale_sold || 0)).replace('{l}', String(o.sale_limit_qty))) + '</span>' : '') +
+        (o.sale_limit_qty != null ? '<span class="mg-opt-sold" style="font-size:11px;color:var(--muted)">' + esc(t('sale_sold_of').replace('{s}', String(o.sale_sold || 0)).replace('{l}', String(o.sale_limit_qty))) + '</span>' : '') +
         '<input class="mg-opt-stock" type="number" min="0" step="1" value="' + (o.stock != null ? o.stock : '') + '" placeholder="—" title="' + esc(t('stock_qty')) + ' — 0 = ' + esc(t('out_stock')) + '" data-optstock="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
+        '<span class="mg-opt-skuwrap">' +
         '<input class="mg-opt-sku" type="text" value="' + esc(o.sku || '') + '" placeholder="SKU" data-optsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
         // fb119: each option SKU gets its own 📷 scan button, like the
         // main SKU above — same style, same Html5Qrcode condition.
-        (window.Html5Qrcode ? '<button type="button" data-scanoptsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" title="' + esc(t('scan_title')) + '" style="border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:6px 8px;font-size:14px;flex:none">📷</button>' : '') + '</div>').join('') + '</div>' : '') +
+        (window.Html5Qrcode ? '<button type="button" data-scanoptsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" title="' + esc(t('scan_title')) + '" style="border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:6px 8px;font-size:14px;flex:none">📷</button>' : '') +
+        '</span></div>').join('') + '</div>' : '') +
       '</div></div></td>' +
       // fb122: variation rows leave the product-level price/sale/limit
       // cells blank on desktop too (stock total below stays) — the

@@ -509,20 +509,56 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
    inputs share the line below, all still editable inline. Desktop keeps
    the single-line row. */
 .mg-opt-row{display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap}
-.mg-opt-label{flex:1 1 120px;min-width:0;font-size:12px;color:var(--muted);overflow-wrap:break-word}
+.mg-opt-label{flex:1 1 0;min-width:0;font-size:12px;color:var(--muted);overflow-wrap:break-word}
 .mg-table .mg-opt-row input{padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;min-width:0;width:auto}
-.mg-table .mg-opt-row input.mg-opt-price{flex:1 1 76px}
-.mg-table .mg-opt-row input.mg-opt-sale{flex:1 1 76px}
-.mg-table .mg-opt-row input.mg-opt-limit{flex:0 1 56px}
-.mg-table .mg-opt-row input.mg-opt-stock{flex:0 1 56px}
-.mg-table .mg-opt-row input.mg-opt-sku{flex:1 1 96px;font-size:12px}
+.mg-table .mg-opt-row input.mg-opt-price{flex:0 1 92px}
+.mg-table .mg-opt-row input.mg-opt-sale{flex:0 1 92px}
+.mg-table .mg-opt-row input.mg-opt-limit{flex:0 1 64px}
+.mg-table .mg-opt-row input.mg-opt-stock{flex:0 1 64px}
+/* fb123: one deterministic option-row layout on every screen
+   (preview-approved; Pyae's iPhone/Android/desktop screenshots each
+   wrapped differently). Barcode + 📷 always sit together on their
+   own line under the numeric row, like individual products — the
+   📷 never drops alone (desktop) and the stock box never drops
+   beside the SKU (narrow Android). The sold note takes its own
+   line under the numeric row so it cannot break the 4-across row. */
+.mg-opt-sold{order:5;flex:1 1 100%}
+.mg-opt-skuwrap{display:flex;gap:6px;align-items:center;order:6;flex:1 1 100%;min-width:0}
+/* fb123: no number spinners in option rows — they eat the width the
+   shrunken phone boxes need for the digits themselves. */
+.mg-opt-row input[type=number]::-webkit-outer-spin-button,
+.mg-opt-row input[type=number]::-webkit-inner-spin-button,
+.ap-opt-row input[type=number]::-webkit-outer-spin-button,
+.ap-opt-row input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.mg-opt-row input[type=number],.ap-opt-row input[type=number]{-moz-appearance:textfield;appearance:textfield}
+.mg-table .mg-opt-row .mg-opt-skuwrap input.mg-opt-sku{flex:0 1 200px;font-size:12px}
 @media (max-width:640px){
   .mg-opt-label{flex:1 1 100%;font-size:13px}
-  .mg-table .mg-opt-row input.mg-opt-price{flex:1 1 90px}
-  .mg-table .mg-opt-row input.mg-opt-sale{flex:1 1 90px}
-  .mg-table .mg-opt-row input.mg-opt-limit{flex:0 0 60px}
-  .mg-table .mg-opt-row input.mg-opt-stock{flex:0 0 60px}
-  .mg-table .mg-opt-row input.mg-opt-sku{flex:1 1 110px}
+  .mg-table .mg-opt-row input{padding:6px 5px}
+  /* 4-across always: boxes shrink to fit narrow screens instead of
+     wrapping (price/sale wider than limit/stock, as in Pyae's
+     approved iPhone screenshot). */
+  .mg-table .mg-opt-row input.mg-opt-price{flex:1.55 1 0}
+  .mg-table .mg-opt-row input.mg-opt-sale{flex:1.55 1 0}
+  .mg-table .mg-opt-row input.mg-opt-limit{flex:1 1 0}
+  .mg-table .mg-opt-row input.mg-opt-stock{flex:1 1 0}
+  .mg-table .mg-opt-row .mg-opt-skuwrap input.mg-opt-sku{flex:1 1 0}
+}
+/* fb123: Add Product option rows follow the same deterministic
+   pattern — label + price/sale/limit/stock line 1 (label own line
+   on phones, boxes shrink instead of wrapping), barcode + 📷 + ✕
+   on their own line below. */
+.ap-opt-row{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.ap-opt-row input{min-width:0}
+.ap-opt-row [data-aplabel]{flex:1 1 0}
+.ap-opt-row [data-apprice],.ap-opt-row [data-apsale]{flex:0 1 92px}
+.ap-opt-row [data-aplmit],.ap-opt-row [data-apstock]{flex:0 1 64px}
+.ap-opt-skuwrap{display:flex;gap:6px;align-items:center;flex:1 1 100%;min-width:0}
+.ap-opt-skuwrap [data-apsku]{flex:1 1 0}
+@media (max-width:640px){
+  .ap-opt-row [data-aplabel]{flex:1 1 100%}
+  .ap-opt-row [data-apprice],.ap-opt-row [data-apsale]{flex:1.55 1 0}
+  .ap-opt-row [data-aplmit],.ap-opt-row [data-apstock]{flex:1 1 0}
 }
 .table-wrap{overflow-x:auto}
 .toggle{width:44px;height:24px;border-radius:999px;border:none;background:#D8CFDD;position:relative;transition:background .2s;flex:0 0 auto}
