@@ -185,7 +185,7 @@ function deriveProductType(p) {
 // freshly minted image URL carries ?v=<upload time>; the /api/images/:id
 // handler ignores the query and serves the stored bytes for the id.
 function versionedImageUrl(id) { return '/api/images/' + id + '?v=' + Date.now(); }
-// fb120: timed sale prices — Charlotte's 12.12 Mega Sale items (2026-12-11).
+// fb124: timed sale prices — Charlotte's 12.12 Mega Sale items (2026-12-11).
 // These products carry individual sale prices that must end exactly when
 // the Mega Sale ends (Dec 12 24:00 Yangon = Dec 13 00:00 Yangon =
 // 2026-12-12T17:30Z, same instant as MEGA_SALE_END_MS below), with nobody
@@ -209,7 +209,7 @@ function timedSaleEnded(product, nowMs) {
   return (nowMs == null ? Date.now() : nowMs) >= end;
 }
 function publicProduct(p, usageMap) {
-  // fb120: a timed sale that has ended shows as full price, no badge.
+  // fb124: a timed sale that has ended shows as full price, no badge.
   const saleEnded = timedSaleEnded(p);
   const out = {
     id: p.id,
@@ -229,6 +229,9 @@ function publicProduct(p, usageMap) {
     // fb113: lets the frontend show the plain sale badge on Revlon bundle
     // products (they have no sale_price, so no % can compute).
     revlon_bundle: isRevlonBundle(p),
+    // fb125: same plain badge + tier promo line for Medicube (fb100 tier
+    // discount is automatic in cart; no sale_price either).
+    medicube_tier: isMedicube(p),
     options: null,
   };
   // fb117: sale limit — the cap plus the discounted units still available,
@@ -297,7 +300,7 @@ function optionSalePrice(opt) {
 // for an unknown/missing option (the caller validates that).
 function effectiveUnitPrice(product, optionLabel) {
   if (!product) return null;
-  // fb120: an ended timed sale charges the regular price.
+  // fb124: an ended timed sale charges the regular price.
   const saleEnded = timedSaleEnded(product);
   if (Array.isArray(product.options) && product.options.length) {
     const opt = optionLabel ? product.options.find((o) => normName(o.label) === normName(optionLabel)) : null;
@@ -313,7 +316,7 @@ function effectiveUnitPrice(product, optionLabel) {
 // while an Intensive line at full price still does.
 function isLineOnSale(product, optionLabel) {
   if (!product) return false;
-  if (timedSaleEnded(product)) return false; // fb120
+  if (timedSaleEnded(product)) return false; // fb124
   if (Array.isArray(product.options) && product.options.length) {
     const opt = optionLabel ? product.options.find((o) => normName(o.label) === normName(optionLabel)) : null;
     if (!opt) return false;
@@ -325,13 +328,19 @@ function isLineOnSale(product, optionLabel) {
 }
 function isOnSale(p) {
   if (!p) return false;
-  if (timedSaleEnded(p)) return false; // fb120
+  if (timedSaleEnded(p)) return false; // fb124
   // fb113: Revlon bundle products (fb112) have no sale_price — the discount
   // is bundle-only (2+ sticks = 15,000 each) — but Pyae wants them listed in
   // the Sale section with a plain badge. They count as on sale here. The
   // VIP/coupon exclusions are unaffected: fb112 already excludes Revlon
   // lines from both, so those outcomes stay identical.
   if (isRevlonBundle(p)) return true;
+  // fb125: Medicube tier products (fb100) list in the Sale section too —
+  // Pyae 2026-12-11. No sale_price (the tier % comes off in cart), plain
+  // badge via medicube_tier. VIP/coupon outcomes unchanged: fb100 already
+  // excludes Medicube lines from both, and Medicube is not an official
+  // Mega Sale brand.
+  if (isMedicube(p)) return true;
   if (Array.isArray(p.options) && p.options.length) {
     if (p.options.some((o) => optionSalePrice(o) != null)) return true;
     return Boolean(p.sale_featured) && p.sale_price != null;
@@ -493,7 +502,7 @@ function regularUnitPrice(product, optionLabel) {
 // price by this test, so the flag case stays detectable separately.
 function hasRealSalePrice(product, optionLabel) {
   if (!product) return false;
-  if (timedSaleEnded(product)) return false; // fb120
+  if (timedSaleEnded(product)) return false; // fb124
   if (Array.isArray(product.options) && product.options.length) {
     const opt = optionLabel ? product.options.find((o) => normName(o.label) === normName(optionLabel)) : null;
     return opt ? optionSalePrice(opt) != null : false;

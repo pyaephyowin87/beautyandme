@@ -45,6 +45,7 @@ const I18N = {
     sale_limit_remaining: 'Sale ဈေးနဲ့ {n} ခုပဲ ကျန်တယ်', sale_limit_qty: 'Sale limit qty',
     sale_limit_hint: 'ဗလာထားရင် ကန့်သတ်ချက် မရှိ — sale ဈေးနဲ့ ရောင်းမယ့် အရေအတွက်ပဲ ကန့်သတ်တယ်',
     sale_sold_of: 'Sale: {s}/{l} ခု ရောင်းပြီးသား', invalid_sale_limit: 'Sale limit qty မမှန်ပါ — 1 ဒါမှမဟုတ် ပိုကြီးတဲ့ ဂဏန်းပဲ ထည့်ပါ',
+    medicube_promo_note: 'Promotion: Medicube ၁ ခု 10% · ၂ ခု 15% · ၃ ခုအထက် 20% off — cart ထဲမှာ အလိုအလျောက် လျှော့ပေးမယ် (ရောဝယ်လို့ရတယ်)',
     sale_limit_opt_hint: 'Option ပါတဲ့ ပစ္စည်းမှာ limit ကို option တစ်ခုချင်းစီမှာ ထားပါတယ် — Catalog ဇယားမှာ option ဘေးက အကွက်မှာ ထည့်ပါ',
     split_sale_units: '{d} ခု sale ဈေး + {f} ခု full ဈေး', split_mega_units: '{d} ခု Mega Sale ဈေး + {f} ခု full ဈေး', split_promo_units: '{d} ခု လျှော့ဈေး + {f} ခု full ဈေး',
     mega_sale_window: 'Dec 11 ည 8:00 → Dec 12 ည 24:00',
@@ -317,6 +318,7 @@ const I18N = {
     sale_limit_remaining: 'Only {n} left at the sale price', sale_limit_qty: 'Sale limit qty',
     sale_limit_hint: 'Leave blank for no limit — caps how many units sell at the sale price',
     sale_sold_of: 'Sale: {s}/{l} sold', invalid_sale_limit: 'Invalid sale limit — enter 1 or more',
+    medicube_promo_note: 'Promotion: Medicube 1 item 10% off · 2 items 15% off · 3+ items 20% off — applied automatically in cart (mix & match)',
     sale_limit_opt_hint: 'For products with options, set the limit per option in the catalog table, next to each option.',
     split_sale_units: '{d} × sale price + {f} × full price', split_mega_units: '{d} × Mega Sale price + {f} × full price', split_promo_units: '{d} × discounted + {f} × full price',
     mega_sale_window: 'Dec 11 8:00 PM → Dec 12 12:00 AM',
@@ -1631,7 +1633,7 @@ function cardHTML(p) {
   // plain Sale badge so customers can see it is on sale.
   // fb113: Revlon bundle products have no sale_price either (the discount is
   // bundle-only, 2+ sticks) — same plain badge, never a % badge.
-  const hasSaleFlag = !hasSale && ((hasOpts && p.options.some((o) => optionSalePrice(o, p) != null)) || (p.sale_featured && p.sale_price != null && p.sale_price !== '' && saleLimitActive(p)) || (p.revlon_bundle && saleLimitActive(p)) || (hasOpts && p.options.some((o) => megaDisplayPrice(p, o) != null))); // fb117: no badge once the limit is used up
+  const hasSaleFlag = !hasSale && ((hasOpts && p.options.some((o) => optionSalePrice(o, p) != null)) || (p.sale_featured && p.sale_price != null && p.sale_price !== '' && saleLimitActive(p)) || (p.revlon_bundle && saleLimitActive(p)) || p.medicube_tier || (hasOpts && p.options.some((o) => megaDisplayPrice(p, o) != null))); // fb117: no badge once the limit is used up; fb125: Medicube plain badge
   const img = p.image_url
     ? '<img src="' + esc(p.image_url) + '" alt="' + esc(p.name) + '" loading="lazy" onerror="imgFallback(this)">'
     : '<span class="img-placeholder">' + esc(t('no_image')) + '</span>';
@@ -2043,7 +2045,7 @@ function renderDetail() {
     ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('mega_sale_badge')) + '</span>'
     : ((dSale != null || (!dOpt && dProdSale))
     ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">−' + (dSale != null ? Math.round((1 - dSale / Number(dOpt.price)) * 100) : dProdPct) + '% ' + esc(t('sale')) + '</span>'
-    : ((dAnyOptSale || dAnyMega || (p.sale_featured && p.sale_price != null && p.sale_price !== '' && saleLimitActive(p)) || (p.revlon_bundle && saleLimitActive(p))) ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : '')); // fb117
+    : ((dAnyOptSale || dAnyMega || (p.sale_featured && p.sale_price != null && p.sale_price !== '' && saleLimitActive(p)) || (p.revlon_bundle && saleLimitActive(p)) || p.medicube_tier) ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : '')); // fb117, fb125 Medicube
   $('#detailBody').innerHTML =
     '<div class="card-img">' + img + '</div>' +
     '<div class="detail-brand">' + esc(p.brand || '') + '</div>' +
@@ -2053,6 +2055,9 @@ function renderDetail() {
     (saleRemainingVisibleForOption(p, dOpt) ? '<div style="margin:0 0 8px">' + saleRemainingHTML(p, dOpt) + '</div>' : '') +
     '<div style="margin:4px 0 10px"><button type="button" class="btn btn-outline" id="detailWishBtn"></button></div>' +
     (p.note ? '<div class="detail-note">' + esc(p.note) + '</div>' : '') +
+    // fb125: Medicube tier rule on the detail page (discount is automatic
+    // in cart, so the card price stays full — say so plainly).
+    (p.medicube_tier ? '<div class="detail-note">' + esc(t('medicube_promo_note')) + '</div>' : '') +
     optsHTML;
   renderDetailWish();
   $('#detailWishBtn').addEventListener('click', () => toggleWishlist(p.id, null));
