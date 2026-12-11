@@ -1119,6 +1119,352 @@ app.get('/api/pos-sync/status', posSyncAuth, async (req, res, next) => {
   } catch (err) { return next(err); }
 });
 
+
+// POS new-item auto-create: a product added in the POS appears on the
+// website PAUSED (selling toggle OFF, sold out) so staff check the
+// photo/description in Manage and un-pause it themselves — a new POS
+// item never goes on sale by itself. One option = a plain product
+// (top-level sku); several options = variations. If any option SKU
+// already exists here, nothing curated is overwritten: only EMPTY
+// fields are filled (photo / description / brand / category) and
+// option SKUs that are new to that product are added as variations.
+// Existing prices are never touched — the per-SKU sync above owns
+// price / in_stock / paused. Validation runs before any write, so a
+// bad payload never creates a partial product.
+app.post('/api/pos-sync/products/create', posSyncAuth, async (req, res, next) => {
+  try {
+    const errors = [];
+    const fail = (error, sku) => {
+      errors.push(sku ? { sku, error } : { error });
+      console.log(`[pos-sync] create: 0 created, 0 updated, 0 skipped, ${errors.length} errors`);
+      return res.json({ ok: true, created: 0, updated: 0, skipped: 0, errors });
+    };
+    const src = req.body && req.body.product;
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return fail('missing_product');
+    const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const name = clean(src.name, 300);
+    if (!name) return fail('missing_name');
+    const brand = clean(src.brand, 120);
+    const category = clean(src.category, 120);
+    const description = clean(src.description, 5000);
+    if (!Array.isArray(src.options) || !src.options.length) return fail('missing_options');
+    if (src.options.length > 100) return fail('too_many_options');
+    const options = [];
+    const seenSkus = new Set();
+    for (const o of src.options) {
+      const sku = clean(o && o.sku, 64);
+      if (!sku) return fail('missing_sku');
+      if (seenSkus.has(sku)) return fail('duplicate_sku', sku);
+      seenSkus.add(sku);
+      if (!o || typeof o.price !== 'number' || !Number.isFinite(o.price) || o.price < 0) {
+        return fail('invalid_price', sku);
+      }
+      options.push({ label: clean(o.name, 200), sku, price: o.price });
+    }
+    // Photo (optional): raw base64 or a data URL, same formats and size
+    // cap as the Manage photo upload. The stored mime comes from the
+    // magic bytes, never from the payload's claim.
+    let imageBuf = null;
+    let imageMime = null;
+    if (src.photo_base64 != null && src.photo_base64 !== '') {
+      if (typeof src.photo_base64 !== 'string') return fail('invalid_photo');
+      let b64 = src.photo_base64.trim();
+      const m = b64.match(/^data:image\/(jpeg|png|webp);base64,(.+)$/);
+      if (m) b64 = m[2];
+      else if (b64.startsWith('data:')) return fail('invalid_photo');
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64.replace(/\s/g, ''))) return fail('invalid_photo');
+      imageBuf = Buffer.from(b64, 'base64');
+      if (!imageBuf.length) return fail('invalid_photo');
+      if (imageBuf.length > 1500 * 1024) return fail('image_too_large');
+      if (imageBuf[0] === 0xff && imageBuf[1] === 0xd8) imageMime = 'image/jpeg';
+      else if (imageBuf[0] === 0x89 && imageBuf[1] === 0x50) imageMime = 'image/png';
+      else if (imageBuf.toString('ascii', 0, 4) === 'RIFF' && imageBuf.toString('ascii', 8, 12) === 'WEBP') imageMime = 'image/webp';
+      else return fail('invalid_photo');
+    }
+
+    const products = await store.listProducts();
+    const bySku = new Map();
+    for (const p of products) {
+      if (p.deleted) continue; // a deleted product's SKU is free again
+      if (p.sku) bySku.set(String(p.sku).trim(), p);
+      for (const o of (p.options || [])) {
+        if (o && o.sku) bySku.set(String(o.sku).trim(), p);
+      }
+    }
+    const matched = [...new Set(options.map((o) => bySku.get(o.sku)).filter(Boolean))];
+    if (matched.length > 1) return fail('sku_matches_multiple_products');
+
+    if (matched.length === 1) {
+      // Already on the website: fill only what is empty, add only the
+      // option SKUs this product does not have yet.
+      const p = matched[0];
+      let changed = false;
+      if (!p.image_url && imageBuf) {
+        await store.saveImage(p.id, imageBuf, imageMime);
+        p.image_url = versionedImageUrl(p.id);
+        changed = true;
+      }
+      if (!String(p.note || '').trim() && description) { p.note = description; changed = true; }
+      if (!String(p.brand || '').trim() && brand) { p.brand = brand; changed = true; }
+      if (!String(p.category || '').trim() && category) { p.category = category; changed = true; }
+      const newOptions = options.filter((o) => !bySku.has(o.sku));
+      const addedSkus = [];
+      if (newOptions.length) {
+        const usedLabels = new Set();
+        const uniqueLabel = (label, sku) => {
+          let out = label || sku;
+          if (usedLabels.has(normName(out))) out = `${out} (${sku})`;
+          usedLabels.add(normName(out));
+          return out;
+        };
+        if (Array.isArray(p.options) && p.options.length) {
+          for (const o of p.options) usedLabels.add(normName(o.label));
+        } else {
+          // Plain product gaining its first variation: the original
+          // line becomes an option so it stays buyable exactly as
+          // before (same price/stock/SKU), then the new ones join it.
+          const orig = options.find((o) => o.sku === String(p.sku || '').trim());
+          p.options = [{
+            label: uniqueLabel(orig && orig.label, p.sku),
+            price: p.price,
+            sale_price: p.sale_price ?? null,
+            stock: p.stock ?? null,
+            in_stock: Boolean(p.in_stock),
+            sku: p.sku || null,
+            sale_limit_qty: p.sale_limit_qty ?? null,
+          }];
+          p.sku = null;
+          p.sale_price = null;
+          p.sale_limit_qty = null;
+          p.stock = null;
+        }
+        for (const o of newOptions) {
+          p.options.push({
+            label: uniqueLabel(o.label, o.sku),
+            price: o.price,
+            sale_price: null,
+            stock: null,
+            in_stock: false, // per-SKU sync sets the real status
+            sku: o.sku,
+            sale_limit_qty: null,
+          });
+          addedSkus.push(o.sku);
+        }
+        p.price = Math.min(...p.options.map((o) => o.price));
+        p.in_stock = !p.paused && p.options.some((o) => o.in_stock);
+        changed = true;
+      }
+      if (changed) {
+        await store.saveProduct(p);
+        await logActivity(req, 'pos_sync_product_update', 'product', p.id,
+          `${p.name}${addedSkus.length ? ` — added option SKU ${addedSkus.join(', ')}` : ' — filled empty fields'}`);
+      }
+      console.log(`[pos-sync] create: 0 created, ${changed ? 1 : 0} updated, ${changed ? 0 : 1} skipped, 0 errors`);
+      return res.json({
+        ok: true,
+        created: 0,
+        updated: changed ? 1 : 0,
+        skipped: changed ? 0 : 1,
+        errors,
+        product_id: p.id,
+        added_skus: addedSkus,
+      });
+    }
+
+    // Brand-new product: paused + sold out until staff un-pause it.
+    let slug = slugify(name);
+    let id = slug;
+    let n = 2;
+    while (products.some((p) => p.id === id)) { id = `${slug}-${n}`; n++; }
+    const single = options.length === 1;
+    const product = {
+      id,
+      slug,
+      name,
+      brand,
+      category,
+      price: single ? options[0].price : Math.min(...options.map((o) => o.price)),
+      sale_price: null,
+      sale_limit_qty: null,
+      stock: null,
+      in_stock: false,
+      paused: true,
+      image_url: imageBuf ? versionedImageUrl(id) : null,
+      wc_id: null,
+      is_new: false,
+      best_seller: false,
+      sale_featured: false,
+      options: single ? null : options.map((o) => ({
+        label: o.label || o.sku,
+        price: o.price,
+        sale_price: null,
+        stock: null,
+        in_stock: false,
+        sku: o.sku,
+        sale_limit_qty: null,
+      })),
+      sku: single ? options[0].sku : null,
+      note: description,
+    };
+    await store.saveProduct(product);
+    if (imageBuf) await store.saveImage(product.id, imageBuf, imageMime);
+    await logActivity(req, 'pos_sync_product_create', 'product', product.id,
+      `${product.name} — ${product.price} Ks (paused, from POS)`);
+    console.log('[pos-sync] create: 1 created, 0 updated, 0 skipped, 0 errors');
+    return res.json({ ok: true, created: 1, updated: 0, skipped: 0, errors, product_id: product.id, paused: true });
+  } catch (err) { return next(err); }
+});
+
+// POS phase 3: website orders → POS. The POS polls for orders still
+// awaiting handling (status 'pending' — the website's initial state;
+// 'confirmed' already exists in ORDER_STATUSES, so a POS confirm simply
+// moves the order out of this list, no new field needed) and pushes
+// status changes back as staff work the order in the POS. Pulling is
+// read-only: nothing is marked here, the POS dedupes by order_no, so a
+// repeated pull is harmless. Admin-created orders (Messenger / phone /
+// walk-in, entered in Manage) are NOT sent — staff already handle
+// those by hand and cut the POS voucher themselves; sending them would
+// double-enter the sale. Charged amounts are reported exactly as
+// placed: line unit_price is the regular price with the sale
+// allocation in the line discount (qty × unit_price − discount =
+// line_total, lines sum to subtotal), and discount_total is every
+// order-level discount (coupon / VIP / promo tiers / check-in), so
+// subtotal − discount_total = total. Delivery fee stays separate —
+// never part of total (customer pays the courier).
+app.get('/api/pos-sync/orders', posSyncAuth, async (req, res, next) => {
+  try {
+    const sinceRaw = req.query && req.query.since;
+    const sinceMs = sinceRaw ? Date.parse(String(sinceRaw)) : NaN;
+    const [allOrders, products] = await Promise.all([store.listOrders(), store.listProducts()]);
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const pending = (allOrders || [])
+      .filter((o) => o && o.status === 'pending' && !o.created_by_admin)
+      .filter((o) => Number.isNaN(sinceMs) || Date.parse(o.created_at || '') > sinceMs)
+      .sort((a, b) => Date.parse(a.created_at || '') - Date.parse(b.created_at || ''))
+      .slice(0, 100);
+    const orders = pending.map((o) => {
+      const items = (o.items || []).map((oi) => {
+        const product = byId.get(oi.product_id);
+        let sku = null;
+        if (product) {
+          if (Array.isArray(product.options) && product.options.length) {
+            const opt = product.options.find((x) => normName(x.label) === normName(oi.option_label || ''));
+            sku = opt && opt.sku ? String(opt.sku) : null;
+          } else if (product.sku) sku = String(product.sku);
+        }
+        const qty = Number(oi.qty) || 0;
+        const unitPrice = Number(oi.full_unit_price != null ? oi.full_unit_price : oi.unit_price) || 0;
+        const lineTotal = oi.line_total != null ? Number(oi.line_total) : qty * (Number(oi.unit_price) || 0);
+        return {
+          sku,
+          name: oi.product_name || (product ? product.name : null),
+          option: oi.option_label || null,
+          qty,
+          unit_price: unitPrice,
+          discount: Math.max(0, qty * unitPrice - lineTotal),
+        };
+      });
+      const discountTotal = ['discount', 'vip_discount', 'promo_discount', 'revlon_discount', 'mega_sale_discount', 'checkin_discount']
+        .reduce((sum, k) => sum + (Number(o[k]) || 0), 0);
+      const pay = o.payment || {};
+      return {
+        order_no: o.id,
+        created_at: o.created_at || null,
+        status: o.status,
+        customer: {
+          name: (o.customer && o.customer.name) || null,
+          phone: (o.customer && o.customer.phone) || null,
+          address: (o.customer && o.customer.address) || null,
+        },
+        items,
+        subtotal: Number(o.subtotal) || 0,
+        discount_total: discountTotal,
+        total: Number(o.total) || 0,
+        delivery_fee: Number(o.delivery_fee != null ? o.delivery_fee : (o.delivery && o.delivery.fee)) || 0,
+        payment_method: pay.account ? String(pay.account) : (pay.method || null),
+        payment_screenshot_url: o.screenshot_path
+          ? `${req.protocol}://${req.get('host')}/api/pos-sync/orders/${encodeURIComponent(o.id)}/screenshot`
+          : null,
+        note: o.note || null,
+      };
+    });
+    console.log(`[pos-sync] orders: ${orders.length} pending returned`);
+    return res.json({ ok: true, orders });
+  } catch (err) { return next(err); }
+});
+
+// Payment screenshot for a pulled order (same secret auth — the
+// customer screenshot endpoint needs a customer login, which the POS
+// does not have). The POS fetches this server-side with the secret.
+app.get('/api/pos-sync/orders/:order_no/screenshot', posSyncAuth, async (req, res, next) => {
+  try {
+    const order = await store.getOrder(req.params.order_no);
+    if (!order) return res.status(404).json({ ok: false, error: 'order_not_found' });
+    if (!order.screenshot_path) return res.status(404).json({ ok: false, error: 'screenshot_not_found' });
+    const shot = await store.getScreenshot(order.id);
+    if (shot) {
+      const m = String(shot).match(/^data:(image\/[a-z]+);base64,(.+)$/);
+      if (m) {
+        res.setHeader('Content-Type', m[1]);
+        return res.send(Buffer.from(m[2], 'base64'));
+      }
+    }
+    const file = path.join(store.uploadsDir, `${order.id}.jpg`);
+    if (fs.existsSync(file)) {
+      res.setHeader('Content-Type', 'image/jpeg');
+      return res.sendFile(file);
+    }
+    return res.status(404).json({ ok: false, error: 'screenshot_not_found' });
+  } catch (err) { return next(err); }
+});
+
+// POS pushes an order status back (staff confirmed / shipped /
+// delivered / cancelled in the POS). Statuses map 1:1 onto the
+// website vocabulary. Same side effects as the Manage status PATCH:
+// cancelling before delivery returns website stock, un-cancelling
+// re-takes it (refused when short), and the customer is notified on a
+// real change. Repeating the current status is a no-op ok, so POS
+// retries are safe.
+app.post('/api/pos-sync/orders/status', posSyncAuth, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const orderNo = body.order_no == null ? '' : String(body.order_no).trim();
+    const status = body.status;
+    if (!['confirmed', 'delivering', 'delivered', 'cancelled'].includes(status)) {
+      return res.status(400).json({ ok: false, error: 'invalid_status' });
+    }
+    const order = orderNo ? await store.getOrder(orderNo) : null;
+    if (!order) return res.status(404).json({ ok: false, error: 'order_not_found' });
+    const oldStatus = order.status;
+    if (status === oldStatus) {
+      return res.json({ ok: true, order_no: order.id, status: order.status, changed: false });
+    }
+    const PRE_DELIVERY = ['pending', 'confirmed', 'delivering'];
+    if (order.stock_adjusted && !order.stock_returned && status === 'cancelled' && PRE_DELIVERY.includes(oldStatus)) {
+      const products = await store.listProducts();
+      const byId = new Map(products.map((p) => [p.id, p]));
+      applyStockChange(byId, order.items || [], +1);
+      for (const p of new Set((order.items || []).map((oi) => byId.get(oi.product_id)).filter(Boolean))) await store.saveProduct(p);
+      order.stock_returned = true;
+    } else if (order.stock_adjusted && order.stock_returned && oldStatus === 'cancelled' && status !== 'cancelled') {
+      const products = await store.listProducts();
+      const byId = new Map(products.map((p) => [p.id, p]));
+      const short = stockSufficient(byId, order.items || []);
+      if (short) return res.status(400).json({ ok: false, error: 'insufficient_stock', product_id: short });
+      applyStockChange(byId, order.items || [], -1);
+      for (const p of new Set((order.items || []).map((oi) => byId.get(oi.product_id)).filter(Boolean))) await store.saveProduct(p);
+      order.stock_returned = false;
+    }
+    order.status = status;
+    order.updated_at = new Date().toISOString();
+    await store.saveOrder(order);
+    await logActivity(req, 'pos_sync_order_status', 'order', order.id, `status: ${oldStatus} → ${status} (from POS)`);
+    notifyCustomerOfStatus(order, status).catch((e) => console.error('[notif] customer status notify failed', e && e.message));
+    console.log(`[pos-sync] order ${order.id}: ${oldStatus} → ${status}`);
+    return res.json({ ok: true, order_no: order.id, status: order.status, changed: true });
+  } catch (err) { return next(err); }
+});
+
 app.get('/api/products', async (req, res, next) => {
   try {
     const { q = '', brand = '', section = '', type = '' } = req.query;
