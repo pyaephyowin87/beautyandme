@@ -258,6 +258,11 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
   background:var(--pink); color:#fff; font-size:12px; font-weight:800;
   padding:4px 8px; border-radius:999px;
 }
+/* fb117: "Sale ဈေးနဲ့ N ခုပဲ ကျန်တယ်" under a card/detail price, and the
+   "2 × sale price + 1 × full price" split note under a mixed cart /
+   order line. Both are sale-remaining counts, never stock quantities. */
+.sale-remaining{display:block;font-size:12px;color:var(--pink);font-weight:600;margin-top:2px}
+.cart-split{display:block;font-size:12px;color:var(--muted);margin-top:2px}
 .kv-row{display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:15px}
 .kv-row span{color:var(--muted)}
 

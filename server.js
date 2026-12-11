@@ -185,7 +185,7 @@ function deriveProductType(p) {
 // freshly minted image URL carries ?v=<upload time>; the /api/images/:id
 // handler ignores the query and serves the stored bytes for the id.
 function versionedImageUrl(id) { return '/api/images/' + id + '?v=' + Date.now(); }
-function publicProduct(p) {
+function publicProduct(p, usageMap) {
   const out = {
     id: p.id,
     slug: p.slug,
@@ -206,6 +206,14 @@ function publicProduct(p) {
     revlon_bundle: isRevlonBundle(p),
     options: null,
   };
+  // fb117: sale limit — the cap plus the discounted units still available,
+  // so the frontend can show the sale price + "Sale ဈေးနဲ့ X ခုပဲ ကျန်တယ်"
+  // and hide the sale entirely once the limit is used up. This is a
+  // SALE-remaining count (website orders only), never a stock quantity.
+  if (p.sale_limit_qty != null) {
+    out.sale_limit_qty = p.sale_limit_qty;
+    out.sale_remaining = usageMap ? saleLimitRemainingFor(p, usageMap) : null;
+  }
   if (p.note) out.note = p.note;
   if (Array.isArray(p.options)) {
     out.options = p.options.map((o) => ({
@@ -298,16 +306,23 @@ function isOnSale(p) {
 const MEDICUBE_TIERS = [{ minQty: 1, pct: 10 }, { minQty: 2, pct: 15 }, { minQty: 3, pct: 20 }];
 function isMedicube(p) { return !!p && normName(p.brand || '') === 'medicube'; }
 function medicubeTierFor(items) {
-  let qty = 0, base = 0;
+  let qty = 0, base = 0, discQty = 0;
   for (const it of items || []) {
     if (!it.product || !isMedicube(it.product)) continue;
-    qty += Number(it.qty) || 0;
-    base += it.unit_price * (Number(it.qty) || 0);
+    const q = Number(it.qty) || 0;
+    qty += q;
+    // fb117: only the units still under the product's sale limit take the
+    // tier discount (allocated items carry discounted_qty; without it,
+    // every unit counts, as before). The tier % still comes from the
+    // TOTAL Medicube quantity in the order.
+    const dq = it.discounted_qty != null ? it.discounted_qty : q;
+    discQty += dq;
+    base += it.unit_price * dq;
   }
   if (qty <= 0 || base <= 0) return { qty: 0, pct: 0, discount: 0, base: 0 };
   let pct = 0;
   for (const t of MEDICUBE_TIERS) if (qty >= t.minQty) pct = t.pct;
-  return { qty, pct, base, discount: Math.round((base * pct) / 100) };
+  return { qty: discQty, pct, base, discount: Math.round((base * pct) / 100) };
 }
 
 // fb112: Revlon lipstick bundle (BAM Promotion group, Swe Swe 2026-12-10,
@@ -333,13 +348,19 @@ const REVLON_BUNDLE_IDS = new Set([
 const REVLON_BUNDLE_UNIT_DISCOUNT = 4500;
 function isRevlonBundle(p) { return !!p && REVLON_BUNDLE_IDS.has(p.id); }
 function revlonBundleFor(items) {
-  let qty = 0;
+  let qty = 0, discQty = 0;
   for (const it of items || []) {
     if (!it.product || !isRevlonBundle(it.product)) continue;
-    qty += Number(it.qty) || 0;
+    const q = Number(it.qty) || 0;
+    qty += q;
+    // fb117: only the units still under the product's sale limit take the
+    // bundle price (allocated items carry discounted_qty; without it,
+    // every unit counts, as before). The bundle still activates at 2+
+    // TOTAL sticks.
+    discQty += it.discounted_qty != null ? it.discounted_qty : q;
   }
   if (qty < 2) return { qty, discount: 0 };
-  return { qty, discount: qty * REVLON_BUNDLE_UNIT_DISCOUNT };
+  return { qty: discQty, discount: discQty * REVLON_BUNDLE_UNIT_DISCOUNT };
 }
 
 // ---------- Mega Sale (fb115) ----------
@@ -381,11 +402,204 @@ function megaSaleFor(items, nowMs) {
   let qty = 0;
   for (const it of items || []) {
     if (!it.product || !isMegaSaleLine(it.product, it.is_sale, nowMs)) continue;
-    base += it.unit_price * (Number(it.qty) || 0);
-    qty += Number(it.qty) || 0;
+    // fb117: only the units still under the product's sale limit take the
+    // 12% (allocated items carry discounted_qty; without it, every unit
+    // counts, as before).
+    const dq = it.discounted_qty != null ? it.discounted_qty : (Number(it.qty) || 0);
+    base += it.unit_price * dq;
+    qty += dq;
   }
   if (qty <= 0 || base <= 0) return { qty: 0, pct: 0, base: 0, discount: 0 };
   return { qty, pct: MEGA_SALE_PCT, base, discount: Math.round((base * MEGA_SALE_PCT) / 100) };
+}
+
+// ---------- Sale limit qty (fb117) ----------
+// Pyae 2026-12-11: a product can cap how many units are sold at the
+// discounted price on the website — e.g. 10 in stock but only 2 at the
+// sale price. TOTAL cap per product (not per customer): the first N units
+// sold at a discount get it, further units pay FULL price automatically,
+// with nobody having to watch and remove the sale price. One counter per
+// product for ALL discount sources (sale_price / option sale_price / Mega
+// 12% / Medicube tier / Revlon bundle). VIP and coupon discounts do NOT
+// count toward the limit — they are customer-level discounts, not a sale
+// price on the product. A product with no limit (sale_limit_qty null)
+// behaves exactly as before.
+// Validate a limit value from a request body: null/'' = no limit,
+// integer >= 1 = cap, anything else = undefined (invalid).
+function cleanSaleLimitQty(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1) return undefined;
+  return n;
+}
+// The regular (full) price of one line — the option price when an option
+// is given, else the product price. The price a unit falls back to once
+// its sale limit is used up.
+function regularUnitPrice(product, optionLabel) {
+  if (!product) return null;
+  if (Array.isArray(product.options) && product.options.length) {
+    const opt = optionLabel ? product.options.find((o) => normName(o.label) === normName(optionLabel)) : null;
+    return opt ? Number(opt.price) : null;
+  }
+  return Number(product.price);
+}
+// True when the product/option carries a REAL sale price (below its
+// price). The fb99 flag case — Sale ★ with a sale price set equal to the
+// price, the discount living in a cut option price — is NOT a real sale
+// price by this test, so the flag case stays detectable separately.
+function hasRealSalePrice(product, optionLabel) {
+  if (!product) return false;
+  if (Array.isArray(product.options) && product.options.length) {
+    const opt = optionLabel ? product.options.find((o) => normName(o.label) === normName(optionLabel)) : null;
+    return opt ? optionSalePrice(opt) != null : false;
+  }
+  return product.sale_price != null && product.sale_price < product.price;
+}
+// Discounted units still available for one product (null = no limit).
+function saleLimitRemainingFor(product, usage) {
+  if (!product || product.sale_limit_qty == null) return null;
+  return Math.max(0, Number(product.sale_limit_qty) - ((usage && usage[product.id]) || 0));
+}
+// How many units of each product have been sold at a discounted price in
+// website orders (non-cancelled only; owner-deleted orders are gone from
+// the list, so their units free up automatically). excludeOrderId: when
+// re-pricing an existing order, that order's own units must not count
+// against itself.
+// Legacy orders (placed before fb117) store no per-line split, so they
+// are inferred: a line priced below its current regular price counts
+// fully; the fb99 flag case counts too; Medicube/Revlon/Mega order-level
+// quantities are spread across their lines in order. The inference uses
+// the CURRENT regular price, so a regular price raised after an order
+// can over-count that order's full-price lines — the conservative
+// direction (the cap holds, it never gives away extra sale units).
+async function saleLimitUsage(excludeOrderId) {
+  const orders = await store.listOrders();
+  const products = await store.listProducts();
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const used = {};
+  for (const o of orders || []) {
+    if (!o || o.status === 'cancelled' || o.id === excludeOrderId) continue;
+    // Order-level promo quantities are spread across their lines in
+    // order (fb117 orders store the split per line instead).
+    let medicubeLeft = Number(o.promo_qty) || 0;
+    let revlonLeft = Number(o.revlon_qty) || 0;
+    let megaLeft = Number(o.mega_sale_qty) || 0;
+    const inMegaWindow = o.created_at && Date.parse(o.created_at) >= MEGA_SALE_START_MS && Date.parse(o.created_at) < MEGA_SALE_END_MS;
+    for (const it of o.items || []) {
+      if (!it || !it.product_id) continue;
+      let n = 0;
+      if (it.discounted_qty != null) {
+        n = Number(it.discounted_qty) || 0;
+      } else {
+        const p = byId.get(it.product_id);
+        const qty = Number(it.qty) || 0;
+        if (!p || qty <= 0) continue;
+        const regular = regularUnitPrice(p, it.option_label);
+        if (regular != null && it.unit_price != null && Number(it.unit_price) < regular) {
+          n = qty; // sale_price / option sale_price line
+        } else if (isLineOnSale(p, it.option_label) && !hasRealSalePrice(p, it.option_label)) {
+          n = qty; // fb99 flag case: discount baked into a cut price
+        } else if (isMedicube(p) && medicubeLeft > 0) {
+          n = Math.min(qty, medicubeLeft); medicubeLeft -= n;
+        } else if (isRevlonBundle(p) && revlonLeft > 0) {
+          n = Math.min(qty, revlonLeft); revlonLeft -= n;
+        } else if (isOfficialBrand(p) && inMegaWindow && megaLeft > 0) {
+          n = Math.min(qty, megaLeft); megaLeft -= n;
+        }
+      }
+      if (n > 0) used[it.product_id] = (used[it.product_id] || 0) + n;
+    }
+  }
+  return used;
+}
+// Which discount (if any) applies to one line. `unitPrice` is the line's
+// effective unit price, `fullPrice` its regular price. Snapshot truth
+// first: a line priced below its regular price IS a sale line (its sale
+// may since have been removed from the catalog); a line priced AT its
+// regular price is NEVER a sale line — except the fb99 flag case. A sale
+// line never also takes Mega (fb115); the Medicube tier / Revlon bundle
+// ride on the same discounted units when the line also carries a sale
+// price (they stack with it today, fb100/fb112).
+function saleDiscountSource(product, optionLabel, unitPrice, fullPrice, nowMs, revlonTotalQty) {
+  if (unitPrice != null && fullPrice != null && Number(unitPrice) < Number(fullPrice)) return 'sale';
+  if (isLineOnSale(product, optionLabel) && !hasRealSalePrice(product, optionLabel)) return 'sale';
+  if (isMedicube(product)) return 'medicube';
+  if (isRevlonBundle(product) && revlonTotalQty >= 2) return 'revlon';
+  if (isMegaSaleLine(product, false, nowMs)) return 'mega';
+  return null;
+}
+// Allocate the sale limit across resolved lines (in order): the first
+// `remaining` units of each product get the discount, the rest pay full
+// price. Mutates each item: discount_source, discounted_qty, is_sale,
+// full_unit_price, line_total. Items carry unit_price (effective),
+// full_unit_price (regular, computed when missing), qty, product,
+// option_label. Lines with no limit, or with no discount source, keep
+// their old totals exactly (discounted_qty = qty / 0 respectively).
+async function allocateSaleLimits(items, { nowMs, excludeOrderId } = {}) {
+  const usage = await saleLimitUsage(excludeOrderId);
+  let revlonTotal = 0;
+  for (const it of items || []) if (it.product && isRevlonBundle(it.product)) revlonTotal += Number(it.qty) || 0;
+  const remaining = {};
+  for (const it of items || []) {
+    const p = it.product;
+    const qty = Number(it.qty) || 0;
+    const full = it.full_unit_price != null ? Number(it.full_unit_price) : regularUnitPrice(p, it.option_label);
+    it.full_unit_price = full;
+    const source = saleDiscountSource(p, it.option_label, it.unit_price, full, nowMs, revlonTotal);
+    it.discount_source = source;
+    let disc = 0;
+    if (source) {
+      if (p && p.sale_limit_qty != null) {
+        if (remaining[p.id] == null) remaining[p.id] = saleLimitRemainingFor(p, usage);
+        disc = Math.min(qty, Math.max(0, remaining[p.id]));
+        remaining[p.id] -= disc;
+      } else {
+        disc = qty;
+      }
+    }
+    it.discounted_qty = disc;
+    it.is_sale = source === 'sale';
+    it.line_total = disc * Number(it.unit_price) + (qty - disc) * (full != null ? full : Number(it.unit_price));
+  }
+  return items;
+}
+// Build calc items from STORED order items (order edit / coupon apply /
+// remove): the allocation frozen at order time rides along, so a later
+// re-price recomputes the promos exactly as placed. Legacy orders (no
+// stored allocation) fall back to the catalog checks, as before.
+function calcItemsFromOrderItems(orderItems, byId) {
+  return (orderItems || []).map((oi) => {
+    const p = byId.get(oi.product_id);
+    const hasAlloc = oi.discounted_qty != null;
+    return {
+      unit_price: oi.unit_price,
+      full_unit_price: oi.full_unit_price != null ? oi.full_unit_price : regularUnitPrice(p, oi.option_label),
+      qty: oi.qty,
+      product: p,
+      is_sale: hasAlloc ? oi.discount_source === 'sale' : isLineOnSale(p, oi.option_label),
+      option_label: oi.option_label || null,
+      discounted_qty: hasAlloc ? Number(oi.discounted_qty) || 0 : null,
+      discount_source: hasAlloc ? (oi.discount_source || null) : null,
+      line_total: oi.line_total != null ? oi.line_total : (Number(oi.unit_price) || 0) * (Number(oi.qty) || 0),
+    };
+  });
+}
+// Shared preview resolution (fb117): resolve client items to calc items
+// with full (regular) prices, then allocate the sale limit so every
+// preview shows the discount the checkout will actually honour.
+async function resolvePreviewItems(items, opts) {
+  const resolved = [];
+  if (Array.isArray(items)) {
+    for (const it of items) {
+      const product = await store.getProduct(it.product_id);
+      if (!product || product.deleted) continue;
+      const unitPrice = effectiveUnitPrice(product, it.option_label);
+      if (unitPrice == null) continue;
+      resolved.push({ unit_price: unitPrice, full_unit_price: regularUnitPrice(product, it.option_label), qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label), option_label: it.option_label || null });
+    }
+  }
+  await allocateSaleLimits(resolved, opts);
+  return resolved;
 }
 
 function maskSecret(value) {
@@ -801,10 +1015,15 @@ app.get('/api/products', async (req, res, next) => {
 
     if (brand) items = items.filter((p) => normName(p.brand) === normName(brand));
     if (type) items = items.filter((p) => deriveProductType(p) === type);
+    // fb117: one usage scan per request — feeds the Sale-section filter
+    // and every product's sale_remaining below.
+    const usage = await saleLimitUsage();
     if (section === 'best') items = items.filter((p) => p.best_seller);
     else if (section === 'new') items = items.filter((p) => p.is_new);
     else if (section === 'sale') {
-      items = items.filter(isOnSale);
+      // fb117: a product whose sale limit is used up is no longer on sale
+      // — it leaves the Sale section (full price, no badge).
+      items = items.filter((p) => isOnSale(p) && saleLimitRemainingFor(p, usage) !== 0);
       // Featured sale items first, the rest keep their order.
       items.sort((a, b) => (b.sale_featured ? 1 : 0) - (a.sale_featured ? 1 : 0));
     }
@@ -823,7 +1042,7 @@ app.get('/api/products', async (req, res, next) => {
     }
 
     const total = items.length;
-    const page = items.slice(offset, offset + limit).map(publicProduct);
+    const page = items.slice(offset, offset + limit).map((p) => publicProduct(p, usage));
     return res.json({ items: page, total });
   } catch (err) { return next(err); }
 });
@@ -832,7 +1051,7 @@ app.get('/api/products/:id', async (req, res, next) => {
   try {
     const p = await store.getProduct(req.params.id);
     if (!p || p.deleted) return res.status(404).json({ error: 'product_not_found' });
-    return res.json(publicProduct(p));
+    return res.json(publicProduct(p, await saleLimitUsage()));
   } catch (err) { return next(err); }
 });
 
@@ -1288,13 +1507,44 @@ function couponCustomerEligible(coupon, phone) {
 function couponDiscountFor(coupon, items, usageMap, nowMs) {
   let base = 0;
   for (const it of items || []) {
+    const p = it.product;
+    if (!p) continue;
+    // Scope (brand / product) applies to every line, allocated or not.
+    if (Array.isArray(coupon.brands) && coupon.brands.length && !coupon.brands.includes(p.brand)) continue;
+    if (Array.isArray(coupon.products) && coupon.products.length && !coupon.products.includes(p.id)) continue;
+    // fb117: per-UNIT eligibility — a line the sale limit split into
+    // discounted + full-price units only excludes its discounted units
+    // from a non-stackable coupon; the full-price units still count. A
+    // stackable coupon applies to the whole line at its blended total.
+    // Without an allocation, the whole-line rule below applies exactly
+    // as before.
+    if (it.discounted_qty != null) {
+      const fullQty = Math.max(0, (Number(it.qty) || 0) - it.discounted_qty);
+      const fullPrice = it.full_unit_price != null ? Number(it.full_unit_price) : Number(it.unit_price);
+      if (coupon.stackable === false) {
+        let qty = fullQty;
+        const remaining = couponProductRemaining(coupon, p.id, usageMap);
+        if (remaining != null) qty = Math.min(qty, remaining);
+        base += fullPrice * Math.max(0, qty);
+      } else {
+        const lineTotal = it.line_total != null ? Number(it.line_total) : Number(it.unit_price) * (Number(it.qty) || 0);
+        const remaining = couponProductRemaining(coupon, p.id, usageMap);
+        if (remaining != null) {
+          const q = Number(it.qty) || 0;
+          base += q > 0 ? lineTotal * Math.min(1, remaining / q) : 0;
+        } else {
+          base += lineTotal;
+        }
+      }
+      continue;
+    }
     // fb115: a Mega Sale line never takes a regular coupon either.
-    if (isMegaSaleLine(it.product, it.is_sale, nowMs)) continue;
-    if (!couponItemEligible(coupon, it.product, it.is_sale)) continue;
+    if (isMegaSaleLine(p, it.is_sale, nowMs)) continue;
+    if (!couponItemEligible(coupon, p, it.is_sale)) continue;
     let qty = it.qty;
     // Per-product qty cap (fix-batch-49): only the units still left under
     // the cap are discounted; the rest of the line pays full price.
-    const remaining = couponProductRemaining(coupon, it.product.id, usageMap);
+    const remaining = couponProductRemaining(coupon, p.id, usageMap);
     if (remaining != null) qty = Math.min(qty, remaining);
     base += it.unit_price * Math.max(0, qty);
   }
@@ -1404,6 +1654,17 @@ function vipDiscountFor(user, items, settings, nowMs, birthdayUsed) {
   for (const it of items || []) {
     const p = it.product;
     if (!p) continue;
+    // fb117: per-UNIT eligibility — a line the sale limit split into
+    // discounted + full-price units only excludes its discounted units;
+    // the full-price units still earn VIP (fb111's per-line rule, one
+    // level finer). Without an allocation, the whole-line rule below
+    // applies exactly as before.
+    if (it.discounted_qty != null) {
+      const fullQty = Math.max(0, (Number(it.qty) || 0) - it.discounted_qty);
+      if (fullQty <= 0) continue;
+      base += (it.full_unit_price != null ? Number(it.full_unit_price) : Number(it.unit_price)) * fullQty;
+      continue;
+    }
     // fb111: per-line sale check (see couponItemEligible).
     if (it.is_sale != null ? it.is_sale : isOnSale(p)) continue;
     if (isMedicube(p)) continue; // fb100: always tier-discounted
@@ -1870,27 +2131,15 @@ app.post('/api/coupons/validate', async (req, res, next) => {
       || (Array.isArray(coupon.products) && coupon.products.length > 0);
     // Resolve the cart against server-side products/prices. Never trust
     // client prices — the same math runs again when the order is placed.
-    const resolved = [];
-    if (Array.isArray(items)) {
-      for (const it of items) {
-        const product = await store.getProduct(it.product_id);
-        if (!product) continue;
-        // fb111: same effective-price resolution as order time (per-option
-        // sale prices included) — the preview must never show a discount
-        // the checkout will not honour, or the reverse.
-        const unitPrice = effectiveUnitPrice(product, it.option_label);
-        if (unitPrice == null) continue;
-        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label) });
-      }
-    }
+    const resolved = await resolvePreviewItems(items); // fb117: sale-limit allocation included
     if (scoped) {
       if (!resolved.length) return res.json({ valid: false, reason: 'no_eligible_items' });
       const { discount, base } = couponDiscountFor(coupon, resolved, usageMap);
       if (base <= 0) return res.json({ valid: false, reason: 'no_eligible_items' });
-      return res.json({ valid: true, code: coupon.code, type: coupon.type || 'percent', value: coupon.value, discount, eligible_total: base, brands: coupon.brands || [], products: coupon.products || [] });
+      return res.json({ valid: true, code: coupon.code, type: coupon.type || 'percent', value: coupon.value, discount, eligible_total: base, brands: coupon.brands || [], products: coupon.products || [], stackable: coupon.stackable !== false }); // fb117: stackable so the cart mirror can split correctly
     }
     const { discount, base } = couponDiscountFor(coupon, resolved, usageMap);
-    return res.json({ valid: true, code: coupon.code, type: coupon.type || 'percent', value: coupon.value, discount, eligible_total: base, brands: [], products: [] });
+    return res.json({ valid: true, code: coupon.code, type: coupon.type || 'percent', value: coupon.value, discount, eligible_total: base, brands: [], products: [], stackable: coupon.stackable !== false }); // fb117
   } catch (err) { return next(err); }
 });
 
@@ -1945,17 +2194,7 @@ app.post('/api/vip/preview', authMiddleware, async (req, res, next) => {
     const u = req.user || {};
     if (!isVipActive(u)) return res.json({ valid: false, reason: 'not_vip' });
     const items = (req.body || {}).items;
-    const resolved = [];
-    if (Array.isArray(items)) {
-      for (const it of items) {
-        const product = await store.getProduct(it.product_id);
-        if (!product) continue;
-        // fb111: per-option sale prices included (see coupon preview).
-        const unitPrice = effectiveUnitPrice(product, it.option_label);
-        if (unitPrice == null) continue;
-        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label) });
-      }
-    }
+    const resolved = await resolvePreviewItems(items); // fb117: sale-limit allocation included
     const { discount, base, pct } = vipDiscountFor(u, resolved, settings, undefined, await vipBirthdayBonusUsed(u));
     if (discount <= 0) return res.json({ valid: false, reason: base <= 0 ? 'no_eligible_items' : 'not_vip', discount: 0, base, pct });
     return res.json({ valid: true, discount, pct, base, birthday_month: vipBirthdayThisMonth(u), eligible_total: base });
@@ -1969,17 +2208,7 @@ app.post('/api/vip/preview', authMiddleware, async (req, res, next) => {
 app.post('/api/promo/medicube-preview', async (req, res, next) => {
   try {
     const items = (req.body || {}).items;
-    const resolved = [];
-    if (Array.isArray(items)) {
-      for (const it of items) {
-        const product = await store.getProduct(it.product_id);
-        if (!product || product.deleted) continue;
-        // fb111: per-option sale prices included (see coupon preview).
-        const unitPrice = effectiveUnitPrice(product, it.option_label);
-        if (unitPrice == null) continue;
-        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label) });
-      }
-    }
+    const resolved = await resolvePreviewItems(items); // fb117: sale-limit allocation included
     return res.json(medicubeTierFor(resolved));
   } catch (err) { return next(err); }
 });
@@ -1991,17 +2220,7 @@ app.post('/api/promo/medicube-preview', async (req, res, next) => {
 app.post('/api/promo/revlon-preview', async (req, res, next) => {
   try {
     const items = (req.body || {}).items;
-    const resolved = [];
-    if (Array.isArray(items)) {
-      for (const it of items) {
-        const product = await store.getProduct(it.product_id);
-        if (!product || product.deleted) continue;
-        // fb111: per-option sale prices included (see coupon preview).
-        const unitPrice = effectiveUnitPrice(product, it.option_label);
-        if (unitPrice == null) continue;
-        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label) });
-      }
-    }
+    const resolved = await resolvePreviewItems(items); // fb117: sale-limit allocation included
     return res.json(revlonBundleFor(resolved));
   } catch (err) { return next(err); }
 });
@@ -2027,16 +2246,7 @@ app.get('/api/mega-sale', (_req, res) => {
 app.post('/api/promo/mega-sale-preview', async (req, res, next) => {
   try {
     const items = (req.body || {}).items;
-    const resolved = [];
-    if (Array.isArray(items)) {
-      for (const it of items) {
-        const product = await store.getProduct(it.product_id);
-        if (!product || product.deleted) continue;
-        const unitPrice = effectiveUnitPrice(product, it.option_label);
-        if (unitPrice == null) continue;
-        resolved.push({ unit_price: unitPrice, qty: Math.max(1, Number(it.qty) || 1), product, is_sale: isLineOnSale(product, it.option_label) });
-      }
-    }
+    const resolved = await resolvePreviewItems(items); // fb117: sale-limit allocation included
     return res.json(megaSaleFor(resolved));
   } catch (err) { return next(err); }
 });
@@ -2206,9 +2416,8 @@ function applyStockChange(byId, items, dir) {
 async function resolveOrderItems(items) {
   const products = await store.listProducts();
   const byId = new Map(products.map((p) => [p.id, p]));
-  const orderItems = [];
+  const resolvedLines = [];
   const loadedProducts = [];
-  let subtotal = 0;
   for (const it of items || []) {
     const product = byId.get(it.product_id);
     // fix-batch-82: a deleted product can no longer be ordered.
@@ -2228,18 +2437,28 @@ async function resolveOrderItems(items) {
       unitPrice = product.sale_price != null && product.sale_price < product.price
         ? product.sale_price : product.price;
     }
-    const lineTotal = unitPrice * qty;
-    subtotal += lineTotal;
     loadedProducts.push(product);
-    orderItems.push({
-      product_id: product.id,
-      product_name: product.name,
-      option_label: optionLabel,
-      qty,
-      unit_price: unitPrice,
-      line_total: lineTotal,
-    });
+    // fb117: keep the regular price alongside the effective price — the
+    // sale-limit allocation splits the line between them below.
+    resolvedLines.push({ product, optionLabel, qty, unitPrice, fullPrice: regularUnitPrice(product, optionLabel) });
   }
+  // fb117: allocate the sale limit across the lines (in order) — the
+  // first `remaining` units of each product get the discount, the rest
+  // pay full price. Line totals + subtotal come from the allocation.
+  const calcItems = resolvedLines.map((rl) => ({ unit_price: rl.unitPrice, full_unit_price: rl.fullPrice, qty: rl.qty, product: rl.product, is_sale: isLineOnSale(rl.product, rl.optionLabel), option_label: rl.optionLabel }));
+  await allocateSaleLimits(calcItems);
+  const orderItems = calcItems.map((ci) => ({
+    product_id: ci.product.id,
+    product_name: ci.product.name,
+    option_label: ci.option_label,
+    qty: ci.qty,
+    unit_price: ci.unit_price,
+    full_unit_price: ci.full_unit_price,
+    discounted_qty: ci.discounted_qty,
+    discount_source: ci.discount_source,
+    line_total: ci.line_total,
+  }));
+  const subtotal = orderItems.reduce((a, oi) => a + oi.line_total, 0);
   return { orderItems, loadedProducts, subtotal };
 }
 
@@ -2342,9 +2561,8 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     // Resolve items against server-side POS prices. Never trust client prices.
     const products = await store.listProducts();
     const byId = new Map(products.map((p) => [p.id, p]));
-    const orderItems = [];
+    const resolvedLines = [];
     const loadedProducts = [];
-    let subtotal = 0;
     for (const it of items) {
       const product = byId.get(it.product_id);
       // fix-batch-82: a deleted product can no longer be ordered.
@@ -2364,18 +2582,28 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
         unitPrice = product.sale_price != null && product.sale_price < product.price
           ? product.sale_price : product.price;
       }
-      const lineTotal = unitPrice * qty;
-      subtotal += lineTotal;
       loadedProducts.push(product);
-      orderItems.push({
-        product_id: product.id,
-        product_name: product.name,
-        option_label: optionLabel,
-        qty,
-        unit_price: unitPrice,
-        line_total: lineTotal,
-      });
+      // fb117: keep the regular price alongside the effective price — the
+      // sale-limit allocation splits the line between them below.
+      resolvedLines.push({ product, optionLabel, qty, unitPrice, fullPrice: regularUnitPrice(product, optionLabel) });
     }
+    // fb117: allocate the sale limit across the lines (in order) — the
+    // first `remaining` units of each product get the discount, the rest
+    // pay full price. Line totals + subtotal come from the allocation.
+    const calcItems = resolvedLines.map((rl) => ({ unit_price: rl.unitPrice, full_unit_price: rl.fullPrice, qty: rl.qty, product: rl.product, is_sale: isLineOnSale(rl.product, rl.optionLabel), option_label: rl.optionLabel }));
+    await allocateSaleLimits(calcItems);
+    const orderItems = calcItems.map((ci) => ({
+      product_id: ci.product.id,
+      product_name: ci.product.name,
+      option_label: ci.option_label,
+      qty: ci.qty,
+      unit_price: ci.unit_price,
+      full_unit_price: ci.full_unit_price,
+      discounted_qty: ci.discounted_qty,
+      discount_source: ci.discount_source,
+      line_total: ci.line_total,
+    }));
+    const subtotal = orderItems.reduce((a, oi) => a + oi.line_total, 0);
 
     // Website stock: refuse the order when a managed stock cannot cover it.
     const short = stockSufficient(byId, orderItems);
@@ -2386,7 +2614,6 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     // again here — the checkout validate step is not trusted on its own.
     let discount = 0;
     let coupon = null;
-    const calcItems = orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: loadedProducts[i], is_sale: isLineOnSale(loadedProducts[i], oi.option_label) }));
     if (coupon_code) {
       coupon = await store.getCoupon(coupon_code);
       if (await couponRefusalReason(coupon, custPhone)) return res.status(400).json({ error: 'invalid_coupon' });
@@ -2580,7 +2807,7 @@ app.post('/api/manage/orders/preview', authMiddleware, managerMiddleware, async 
     if (!Array.isArray(body.items) || body.items.length === 0) return res.status(400).json({ error: 'items_required' });
     const resolved = await resolveOrderItems(body.items);
     if (resolved.error) return res.status(400).json({ error: resolved.error, product_id: resolved.product_id });
-    const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i], is_sale: isLineOnSale(resolved.loadedProducts[i], oi.option_label) }));
+    const calcItems = calcItemsFromOrderItems(resolved.orderItems, new Map(resolved.loadedProducts.map((x) => [x.id, x]))); // fb117: carries the frozen per-line allocation
     const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
     const tier = medicubeTierFor(calcItems); // fb100
     const revlon = revlonBundleFor(calcItems); // fb112
@@ -2591,6 +2818,10 @@ app.post('/api/manage/orders/preview', authMiddleware, managerMiddleware, async 
       ? DELIVERY_FEES[deliveryMethod] : null;
     return res.json({
       subtotal: resolved.subtotal,
+      // fb117: the allocated lines (per-line sale split) so the review
+      // step can show "2 × sale + 1 × full" instead of a unit price that
+      // no longer multiplies out to the line total.
+      items: resolved.orderItems,
       vip_discount: vip.discount,
       vip_pct: vip.pct,
       vip_birthday_bonus: vip.birthday_bonus,
@@ -2670,7 +2901,7 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
     const byId = new Map(resolved.loadedProducts.map((p) => [p.id, p]));
     const short = stockSufficient(byId, resolved.orderItems);
     if (short) return res.status(400).json({ error: 'insufficient_stock', product_id: short });
-    const calcItems = resolved.orderItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: resolved.loadedProducts[i], is_sale: isLineOnSale(resolved.loadedProducts[i], oi.option_label) }));
+    const calcItems = calcItemsFromOrderItems(resolved.orderItems, new Map(resolved.loadedProducts.map((x) => [x.id, x]))); // fb117: carries the frozen per-line allocation
     const vip = await adminVipFor(custPhone, calcItems, resolved.subtotal);
     const tier = medicubeTierFor(calcItems); // fb100
     const revlon = revlonBundleFor(calcItems); // fb112
@@ -3292,9 +3523,7 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
     const byId = new Map(products.map((p) => [p.id, p]));
     const oldItems = order.items || [];
     const oldByKey = new Map(oldItems.map((oi) => [`${oi.product_id}||${oi.option_label || ''}`, oi]));
-    const newItems = [];
-    const loadedProducts = [];
-    let subtotal = 0;
+    const resolvedLines = [];
     for (const it of merged.values()) {
       const product = byId.get(it.product_id);
       if (!product) return res.status(400).json({ error: 'product_not_found', product_id: it.product_id });
@@ -3321,21 +3550,31 @@ app.patch('/api/manage/orders/:id/items', authMiddleware, orderStaffMiddleware, 
       // in the order; only new lines take the current price.
       const oldLine = oldByKey.get(`${it.product_id}||${optionLabel || ''}`);
       if (oldLine && oldLine.unit_price != null) unitPrice = oldLine.unit_price;
-      const lineTotal = unitPrice * it.qty;
-      subtotal += lineTotal;
-      loadedProducts.push(product);
-      newItems.push({
-        product_id: product.id,
-        product_name: product.name,
-        option_label: optionLabel,
-        qty: it.qty,
-        unit_price: unitPrice,
-        line_total: lineTotal,
-      });
+      // fb117: keep the regular price alongside the (possibly snapshot)
+      // effective price — the sale-limit allocation splits the line
+      // between them below. The snapshot price is the truth for whether
+      // the line was sold at a discount (see saleDiscountSource).
+      resolvedLines.push({ product, optionLabel, qty: it.qty, unitPrice, fullPrice: regularUnitPrice(product, optionLabel) });
     }
+    // fb117: re-run the sale-limit allocation for the whole edited order,
+    // excluding the order itself from the usage count (its own units must
+    // not count against itself). Line totals + subtotal come from it.
+    const calcItemsEdit = resolvedLines.map((rl) => ({ unit_price: rl.unitPrice, full_unit_price: rl.fullPrice, qty: rl.qty, product: rl.product, is_sale: isLineOnSale(rl.product, rl.optionLabel), option_label: rl.optionLabel }));
+    await allocateSaleLimits(calcItemsEdit, { excludeOrderId: order.id });
+    const newItems = calcItemsEdit.map((ci) => ({
+      product_id: ci.product.id,
+      product_name: ci.product.name,
+      option_label: ci.option_label,
+      qty: ci.qty,
+      unit_price: ci.unit_price,
+      full_unit_price: ci.full_unit_price,
+      discounted_qty: ci.discounted_qty,
+      discount_source: ci.discount_source,
+      line_total: ci.line_total,
+    }));
+    const subtotal = newItems.reduce((a, oi) => a + oi.line_total, 0);
     // Re-apply the order's coupon (if any) to the new items.
     let discount = 0;
-    const calcItemsEdit = newItems.map((oi, i) => ({ unit_price: oi.unit_price, qty: oi.qty, product: loadedProducts[i], is_sale: isLineOnSale(loadedProducts[i], oi.option_label) }));
     if (order.coupon_code) {
       const coupon = await store.getCoupon(order.coupon_code);
       const custPhone = order.customer && order.customer.phone ? normalizePhone(order.customer.phone) : '';
@@ -3439,7 +3678,7 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
       const vipSettings = await getVipSettings();
       const rmProducts = await store.listProducts();
       const rmById = new Map(rmProducts.map((p) => [p.id, p]));
-      const vCalcItems = (order.items || []).map((oi) => ({ unit_price: oi.unit_price, qty: oi.qty, product: rmById.get(oi.product_id), is_sale: isLineOnSale(rmById.get(oi.product_id), oi.option_label) }));
+      const vCalcItems = calcItemsFromOrderItems(order.items, rmById); // fb117: frozen per-line allocation rides along
       const v = vipDiscountFor(vipUser, vCalcItems, vipSettings, undefined, await vipBirthdayBonusUsed(vipUser, undefined, order.id));
       order.vip_discount = Math.min(v.discount, order.subtotal);
       order.vip_pct = v.pct;
@@ -3474,7 +3713,7 @@ app.patch('/api/manage/orders/:id/coupon', authMiddleware, orderStaffMiddleware,
     const products = await store.listProducts();
     const byId = new Map(products.map((p) => [p.id, p]));
     const usageMap = await couponProductUsage(coupon.code, order.id);
-    const calcItems = (order.items || []).map((oi) => ({ unit_price: oi.unit_price, qty: oi.qty, product: byId.get(oi.product_id), is_sale: isLineOnSale(byId.get(oi.product_id), oi.option_label) }));
+    const calcItems = calcItemsFromOrderItems(order.items, byId); // fb117: frozen per-line allocation rides along
     const discount = couponDiscountFor(coupon, calcItems, usageMap).discount;
     if (discount <= 0) return res.status(400).json({ error: 'no_eligible_items' });
     order.coupon_code = coupon.code;
@@ -3967,7 +4206,14 @@ app.get('/api/manage/products', authMiddleware, managerMiddleware, async (req, r
     if (req.query.paused === '1') items = items.filter((p) => p.paused);
     if (req.query.sale === '1') items = items.filter(isOnSale);
     const total = items.length;
-    return res.json({ items: items.slice(offset, offset + limit), total, counts });
+    // fb117: per-product sale-limit counts for the catalog table ("Sale:
+    // x/y sold") — one usage scan per request.
+    const usage = await saleLimitUsage();
+    const page = items.slice(offset, offset + limit).map((p) => {
+      if (p.sale_limit_qty == null) return p;
+      return { ...p, sale_sold: (usage && usage[p.id]) || 0, sale_remaining: saleLimitRemainingFor(p, usage) };
+    });
+    return res.json({ items: page, total, counts });
   } catch (err) { return next(err); }
 });
 
@@ -3993,6 +4239,9 @@ app.post('/api/manage/products', authMiddleware, managerMiddleware, async (req, 
     const salePrice = hasOptions || b.sale_price == null || b.sale_price === ''
       ? null : Number(b.sale_price);
     if (salePrice != null && (!Number.isFinite(salePrice) || salePrice < 0)) return res.status(400).json({ error: 'invalid_sale_price' });
+    // fb117: sale limit qty — null/blank = no limit, integer >= 1 = cap.
+    const saleLimitQty = cleanSaleLimitQty(b.sale_limit_qty);
+    if (saleLimitQty === undefined) return res.status(400).json({ error: 'invalid_sale_limit' });
     const stock = b.stock == null || b.stock === '' ? null : Number(b.stock);
     if (stock != null && (!Number.isInteger(stock) || stock < 0)) return res.status(400).json({ error: 'invalid_stock' });
     let options = null;
@@ -4065,6 +4314,7 @@ app.post('/api/manage/products', authMiddleware, managerMiddleware, async (req, 
       category: String(b.category || '').trim(),
       price: hasOptions ? Math.min(...options.map((o) => o.price)) : price,
       sale_price: salePrice,
+      sale_limit_qty: saleLimitQty, // fb117
       stock,
       in_stock: stock != null ? stock > 0 : true,
       paused: false,
@@ -4089,9 +4339,10 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
   try {
     const p = await store.getProduct(req.params.id);
     if (!p || p.deleted) return res.status(404).json({ error: 'product_not_found' });
-    const { sale_price, is_new, best_seller, sale_featured, paused, price, option_prices, option_sale_prices, stock, option_stock, name, brand, category, note, sku, option_skus } = req.body || {};
+    const { sale_price, is_new, best_seller, sale_featured, paused, price, option_prices, option_sale_prices, stock, option_stock, name, brand, category, note, sku, option_skus, sale_limit_qty } = req.body || {};
     const before = {
       price: p.price, sale_price: p.sale_price,
+      sale_limit_qty: p.sale_limit_qty ?? null, // fb117
       stock: p.stock ?? null,
       best_seller: Boolean(p.best_seller), sale_featured: Boolean(p.sale_featured),
       paused: Boolean(p.paused),
@@ -4121,6 +4372,13 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
         return res.status(400).json({ error: 'invalid_sale_price' });
       }
       p.sale_price = sale_price;
+    }
+    // fb117: sale limit qty — null/blank clears the limit, integer >= 1
+    // sets the cap. 0 / negative / non-integer is refused.
+    if (sale_limit_qty !== undefined) {
+      const v = cleanSaleLimitQty(sale_limit_qty);
+      if (v === undefined) return res.status(400).json({ error: 'invalid_sale_limit' });
+      p.sale_limit_qty = v;
     }
     // Selling price. For products with options the customer pays the
     // OPTION price, so the base price is not editable there — option prices
@@ -4251,6 +4509,7 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
     if (before.note !== (p.note || '')) changes.push(`note: ${(before.note || '—').slice(0, 60)} → ${(p.note || '—').slice(0, 60)}`);
     if (before.price !== p.price) changes.push(`price: ${before.price} → ${p.price} Ks`);
     if (before.sale_price !== p.sale_price) changes.push(`sale price: ${before.sale_price == null ? '—' : before.sale_price} → ${p.sale_price == null ? '—' : p.sale_price} Ks`);
+    if ((before.sale_limit_qty ?? null) !== (p.sale_limit_qty ?? null)) changes.push(`sale limit: ${before.sale_limit_qty == null ? '—' : before.sale_limit_qty} → ${p.sale_limit_qty == null ? '—' : p.sale_limit_qty}`); // fb117
     if ((before.stock ?? null) !== (p.stock ?? null)) changes.push(`stock: ${before.stock == null ? '—' : before.stock} → ${p.stock == null ? '—' : p.stock}`);
     if (before.best_seller !== Boolean(p.best_seller)) changes.push(`best seller: ${before.best_seller ? 'on' : 'off'} → ${p.best_seller ? 'on' : 'off'}`);
     if (before.sale_featured !== Boolean(p.sale_featured)) changes.push(`sale featured: ${before.sale_featured ? 'on' : 'off'} → ${p.sale_featured ? 'on' : 'off'}`);

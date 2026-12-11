@@ -41,6 +41,11 @@ const I18N = {
     mega_sale_starts_in: 'Sale စရန် ကျန်ချိန်', mega_sale_ends_in: 'Sale ပြီးရန် ကျန်ချိန်',
     mega_sale_terms: 'VIP discount နဲ့ တခြား promotion တွေနဲ့ တွဲသုံးလို့ မရပါ', mega_sale_details: 'အသေးစိတ်',
     mega_sale_view_sale: 'Sale ပစ္စည်းတွေ ကြည့်မယ်', mega_sale_starts_at: 'Dec 11 ည 8 နာရီမှာ စမယ်',
+    // fb117: sale limit qty
+    sale_limit_remaining: 'Sale ဈေးနဲ့ {n} ခုပဲ ကျန်တယ်', sale_limit_qty: 'Sale limit qty',
+    sale_limit_hint: 'ဗလာထားရင် ကန့်သတ်ချက် မရှိ — sale ဈေးနဲ့ ရောင်းမယ့် အရေအတွက်ပဲ ကန့်သတ်တယ်',
+    sale_sold_of: 'Sale: {s}/{l} ခု ရောင်းပြီးသား', invalid_sale_limit: 'Sale limit qty မမှန်ပါ — 1 ဒါမှမဟုတ် ပိုကြီးတဲ့ ဂဏန်းပဲ ထည့်ပါ',
+    split_sale_units: '{d} ခု sale ဈေး + {f} ခု full ဈေး', split_mega_units: '{d} ခု Mega Sale ဈေး + {f} ခု full ဈေး', split_promo_units: '{d} ခု လျှော့ဈေး + {f} ခု full ဈေး',
     mega_sale_window: 'Dec 11 ည 8:00 → Dec 12 ည 24:00',
     checkin_invalid: 'Check-in coupon သုံးလို့ မရပါ — ထပ်စစ်ကြည့်ပါ',
     checkin_only_msg: 'Check-in coupon ကို Checkout မှာ ရွေးသုံးပါ',
@@ -307,6 +312,11 @@ const I18N = {
     mega_sale_starts_in: 'Starts in', mega_sale_ends_in: 'Ends in',
     mega_sale_terms: 'Does not stack with VIP discount or other promotions', mega_sale_details: 'Details',
     mega_sale_view_sale: 'See sale items', mega_sale_starts_at: 'Starts Dec 11 at 8:00 PM',
+    // fb117: sale limit qty
+    sale_limit_remaining: 'Only {n} left at the sale price', sale_limit_qty: 'Sale limit qty',
+    sale_limit_hint: 'Leave blank for no limit — caps how many units sell at the sale price',
+    sale_sold_of: 'Sale: {s}/{l} sold', invalid_sale_limit: 'Invalid sale limit — enter 1 or more',
+    split_sale_units: '{d} × sale price + {f} × full price', split_mega_units: '{d} × Mega Sale price + {f} × full price', split_promo_units: '{d} × discounted + {f} × full price',
     mega_sale_window: 'Dec 11 8:00 PM → Dec 12 12:00 AM',
     checkin_invalid: 'Check-in coupon could not be applied — please try again',
     checkin_only_msg: 'Use check-in coupons at checkout',
@@ -693,12 +703,18 @@ async function api(path, opts) {
   throw lastErr;
 }
 function unitPrice(p) {
-  if (p.sale_price != null && p.sale_price !== '') return Number(p.sale_price);
+  // fb117: once the sale limit is used up the product is not on sale at
+  // all — full price, no sale badge (the server charges full too).
+  if (p.sale_price != null && p.sale_price !== '' && saleLimitActive(p)) return Number(p.sale_price);
   return Number(p.price);
 }
 // fb111: an option's own sale price (set and below its price), else null.
-function optionSalePrice(opt) {
+// fb117: pass the product — once its sale limit is used up the option
+// sale is dead too (full price, no badge). Without the product the plain
+// catalog check applies (mega exclusion, admin rows).
+function optionSalePrice(opt, p) {
   if (!opt || opt.sale_price == null || opt.sale_price === '') return null;
+  if (p && !saleLimitActive(p)) return null;
   const s = Number(opt.sale_price);
   return Number.isFinite(s) && s >= 0 && s < Number(opt.price) ? s : null;
 }
@@ -706,8 +722,8 @@ function optionSalePrice(opt) {
 // price when set, else its price. addToCart, the card, the detail page
 // and the sticky bar all read through here, so a per-option sale shows
 // (and charges) everywhere at once.
-function optionPrice(opt) {
-  const s = optionSalePrice(opt);
+function optionPrice(opt, p) {
+  const s = optionSalePrice(opt, p);
   return s != null ? s : Number(opt.price);
 }
 // fb111: where an old product-level sale price shows in the catalog
@@ -720,20 +736,164 @@ function optionSalePrefillIdx(p) {
   return p.options.findIndex((o) => Number(o.price) === Number(p.price));
 }
 function displayPrice(p) {
-  if (p.options && p.options.length) return Math.min.apply(null, p.options.map(optionPrice));
+  if (p.options && p.options.length) return Math.min.apply(null, p.options.map((o) => optionPrice(o, p)));
   return unitPrice(p);
 }
+// ---------- Sale limit qty (fb117) ----------
+// The limit is per product — the first `sale_remaining` units get the
+// discount, the rest pay full price. sale_remaining comes from the server
+// (publicProduct); a product without a limit (sale_limit_qty null) is
+// unaffected. A cached product with no remaining info is treated as live
+// — the server is the truth at checkout.
+function saleLimitRemaining(p) {
+  if (!p || p.sale_limit_qty == null) return null;
+  return p.sale_remaining != null ? Math.max(0, Number(p.sale_remaining)) : null;
+}
+function saleLimitActive(p) {
+  const rem = saleLimitRemaining(p);
+  return rem == null || rem > 0;
+}
+// "Sale ဈေးနဲ့ {n} ခုပဲ ကျန်တယ်" — only while the sale is live and at
+// least one discounted unit is left. This is a SALE-remaining count
+// (website orders only), never a stock quantity.
+function saleRemainingHTML(p) {
+  if (!p || p.sale_limit_qty == null) return '';
+  const rem = saleLimitRemaining(p);
+  if (rem == null || rem <= 0) return '';
+  return '<span class="sale-remaining">' + esc(t('sale_limit_remaining').replace('{n}', String(rem))) + '</span>';
+}
+// Is this product currently discounted on the customer side — sale price,
+// Mega 12%, Medicube tier or Revlon bundle? The remaining line only
+// makes sense while a discount is actually live.
+function productDiscountedNow(p) {
+  if (!p) return false;
+  if (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price)) return true;
+  if (Array.isArray(p.options) && p.options.some((o) => optionSalePrice(o) != null)) return true;
+  if (p.sale_featured && p.sale_price != null && p.sale_price !== '') return true;
+  if (p.revlon_bundle) return true;
+  if (megaNormBrand(p.brand) === 'medicube') return true;
+  if (Array.isArray(p.options) ? p.options.some((o) => megaDisplayPrice(p, o) != null) : megaDisplayPrice(p, null) != null) return true;
+  return false;
+}
+function saleRemainingVisible(p) {
+  return !!p && p.sale_limit_qty != null && (saleLimitRemaining(p) || 0) > 0 && productDiscountedNow(p);
+}
 function cartCount() { return state.cart.reduce((a, i) => a + i.qty, 0); }
-function cartSubtotal() { return state.cart.reduce((a, i) => a + i.price * i.qty, 0); }
+// fb117: resolve the cached catalog product for a cart line (grid/detail
+// cache, same pattern as isMegaSaleCartLine). Uncached lines fall back
+// to today's behaviour — the server is the truth at checkout.
+function cartProductFor(i) {
+  if (!i) return null;
+  return (state.cardProducts && state.cardProducts[i.product_id]) ||
+    (state.detail && String(state.detail.id) === String(i.product_id) ? state.detail : null);
+}
+// Client mirror of the server priority (saleDiscountSource): a sale price
+// first, then Medicube tier, Revlon bundle (2+ total sticks), then Mega.
+function cartDiscountSource(p, i, revlonTotal) {
+  let onSale = false;
+  if (i.option_label) {
+    const opt = (p.options || []).find((o) => o.label === i.option_label);
+    if (opt && optionSalePrice(opt) != null) onSale = true;
+    else if (p.sale_featured && p.sale_price != null && p.sale_price !== '') onSale = true; // fb99 flag case
+  } else if (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price)) onSale = true;
+  if (onSale) return 'sale';
+  if (megaNormBrand(p.brand) === 'medicube') return 'medicube';
+  if (p.revlon_bundle && revlonTotal >= 2) return 'revlon';
+  const opt = i.option_label ? (p.options || []).find((o) => o.label === i.option_label) : null;
+  if (megaSaleLinePrice(p, opt) != null) return 'mega';
+  return null;
+}
+// Allocate the sale limit across the cart (in cart order): the first
+// `remaining` units of each limited product get the discount, the rest
+// pay full price. Returns a Map keyed by cart-line key. Recomputed on
+// every render — the cart is small.
+function cartSplitAlloc() {
+  const out = new Map();
+  const revlonTotal = state.cart.reduce((a, i) => {
+    const p = cartProductFor(i);
+    return a + (p && p.revlon_bundle ? (Number(i.qty) || 0) : 0);
+  }, 0);
+  const remaining = {};
+  for (const i of state.cart) {
+    const p = cartProductFor(i);
+    if (!p || p.sale_limit_qty == null) { out.set(i.key, null); continue; }
+    const source = cartDiscountSource(p, i, revlonTotal);
+    if (!source) { out.set(i.key, null); continue; }
+    if (remaining[p.id] == null) {
+      const rem = saleLimitRemaining(p);
+      remaining[p.id] = rem == null ? Infinity : rem;
+    }
+    const dq = Math.min(Number(i.qty) || 0, Math.max(0, remaining[p.id]));
+    remaining[p.id] -= dq;
+    out.set(i.key, { discounted: dq, full: Math.max(0, (Number(i.qty) || 0) - dq), source });
+  }
+  return out;
+}
+// The regular (full) price of one cart line — stored at add time, else
+// the cached product's regular price, else the stored price.
+function cartFullPrice(i) {
+  if (i.full_price != null) return Number(i.full_price);
+  const p = cartProductFor(i);
+  if (p) {
+    if (i.option_label) {
+      const opt = (p.options || []).find((o) => o.label === i.option_label);
+      if (opt) return Number(opt.price);
+    }
+    return Number(p.price);
+  }
+  return Number(i.price);
+}
+// The line total the customer actually pays: sale lines blend discounted
+// units at the sale price with the rest at full price; Mega/Medicube/
+// Revlon lines pay full price on the line (their discount is a separate
+// server-computed row).
+function cartLineTotal(i, alloc) {
+  const split = alloc ? alloc.get(i.key) : null;
+  if (split && split.source === 'sale') return split.discounted * Number(i.price) + split.full * cartFullPrice(i);
+  return Number(i.price) * (Number(i.qty) || 0);
+}
+// "2 × sale price + 1 × full price" under a mixed cart line (or the Mega /
+// promo wording for those sources). Only when a line is actually split.
+function cartSplitNote(i, alloc) {
+  const split = alloc ? alloc.get(i.key) : null;
+  if (!split || split.discounted <= 0 || split.full <= 0) return '';
+  const key = split.source === 'mega' ? 'split_mega_units' : (split.source === 'sale' ? 'split_sale_units' : 'split_promo_units');
+  return t(key).replace('{d}', String(split.discounted)).replace('{f}', String(split.full));
+}
+// Split note for a STORED order line (order detail / admin detail /
+// voucher print) — the allocation frozen at order time rides on the
+// line, so no cart allocation is needed.
+function orderLineSplitNote(it) {
+  if (!it || it.discounted_qty == null) return '';
+  const dq = Number(it.discounted_qty) || 0;
+  const fq = Math.max(0, (Number(it.qty) || 0) - dq);
+  if (dq <= 0 || fq <= 0) return '';
+  const key = it.discount_source === 'mega' ? 'split_mega_units' : (it.discount_source === 'sale' ? 'split_sale_units' : 'split_promo_units');
+  return t(key).replace('{d}', String(dq)).replace('{f}', String(fq));
+}
+function cartSubtotal() {
+  const alloc = cartSplitAlloc();
+  return state.cart.reduce((a, i) => a + cartLineTotal(i, alloc), 0);
+}
 function couponDiscount() {
   if (!state.coupon) return 0;
   // A scoped coupon discounts only its matching items, never the whole cart.
   const c = state.coupon;
+  const alloc = cartSplitAlloc();
   const base = state.cart.reduce((a, i) => {
-    if (isMegaSaleCartLine(i)) return a; // fb115: no coupon on mega-sale lines
     const brandOk = !c.brands || !c.brands.length || c.brands.includes(i.brand);
     const prodOk = !c.products || !c.products.length || c.products.includes(i.product_id);
-    return (brandOk && prodOk) ? a + i.price * i.qty : a;
+    if (!brandOk || !prodOk) return a;
+    const split = alloc.get(i.key);
+    if (split) {
+      // fb117: the server counts only the full-price units of a split
+      // line for a non-stackable coupon; a stackable coupon takes the
+      // blended line total.
+      if (c.stackable === false) return a + split.full * cartFullPrice(i);
+      return a + cartLineTotal(i, alloc);
+    }
+    if (isMegaSaleCartLine(i)) return a; // fb115: no coupon on mega-sale lines
+    return a + i.price * i.qty;
   }, 0);
   if (base <= 0) return 0;
   if (c.type === 'percent') return Math.round(base * Number(c.value) / 100);
@@ -1000,6 +1160,15 @@ function megaSaleLinePrice(p, opt) {
   }
   if (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price)) return null;
   return Math.round(Number(p.price) * (100 - MEGA_SALE_PCT) / 100);
+}
+// fb117: the 12%-off DISPLAY price — null once the product's sale limit
+// is used up (the server gives no mega discount then). megaSaleLinePrice
+// itself stays catalog-based: the discount-source detection
+// (cartDiscountSource) and the coupon exclusion must still see a mega
+// line as a mega line.
+function megaDisplayPrice(p, opt) {
+  if (!saleLimitActive(p)) return null;
+  return megaSaleLinePrice(p, opt);
 }
 function fmtCountdown(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -1387,21 +1556,24 @@ function cardHTML(p) {
   // option (a Mild sale shows while Mild is picked, not while Intensive
   // is). A product with any option on sale (or the fb99 flag case) still
   // gets a plain Sale badge.
-  const selSale = hasOpts ? optionSalePrice(selOpt) : null;
+  // fb117: the sale is dead once the limit is used up (full price, no
+  // badge, no remaining line) — optionSalePrice/unitPrice read the
+  // product's sale_remaining through the passed product.
+  const selSale = hasOpts ? optionSalePrice(selOpt, p) : null;
   // fb115: Mega Sale — 12% off the selected option (or the single price)
   // for official brands in the window, unless another promo already
   // discounts the line. The badge + struck price follow the mega price.
-  const selMega = hasOpts ? megaSaleLinePrice(p, selOpt) : megaSaleLinePrice(p, null);
+  const selMega = hasOpts ? megaDisplayPrice(p, selOpt) : megaDisplayPrice(p, null); // fb117: limit-aware
   const hasSale = hasOpts
     ? selSale != null
-    : (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price));
+    : (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price) && saleLimitActive(p));
   const salePct = hasSale ? Math.round((1 - (hasOpts ? selSale : Number(p.sale_price)) / (hasOpts ? Number(selOpt.price) : Number(p.price))) * 100) : 0;
   // fb99: a Sale ★ product with a sale price set but no computable % (its
   // discount lives in an option price, e.g. Cleansing Oil 20 ml) still gets a
   // plain Sale badge so customers can see it is on sale.
   // fb113: Revlon bundle products have no sale_price either (the discount is
   // bundle-only, 2+ sticks) — same plain badge, never a % badge.
-  const hasSaleFlag = !hasSale && ((hasOpts && p.options.some((o) => optionSalePrice(o) != null)) || (p.sale_featured && p.sale_price != null && p.sale_price !== '') || p.revlon_bundle || (hasOpts && p.options.some((o) => megaSaleLinePrice(p, o) != null)));
+  const hasSaleFlag = !hasSale && ((hasOpts && p.options.some((o) => optionSalePrice(o, p) != null)) || (p.sale_featured && p.sale_price != null && p.sale_price !== '' && saleLimitActive(p)) || (p.revlon_bundle && saleLimitActive(p)) || (hasOpts && p.options.some((o) => megaDisplayPrice(p, o) != null))); // fb117: no badge once the limit is used up
   const img = p.image_url
     ? '<img src="' + esc(p.image_url) + '" alt="' + esc(p.name) + '" loading="lazy" onerror="imgFallback(this)">'
     : '<span class="img-placeholder">' + esc(t('no_image')) + '</span>';
@@ -1410,7 +1582,7 @@ function cardHTML(p) {
       ? '<span class="was">' + fmt(selOpt.price) + '</span><span class="price-now">' + fmt(selSale) + '</span>'
       : (selMega != null
         ? '<span class="was">' + fmt(selOpt.price) + '</span><span class="price-now">' + fmt(selMega) + '</span>'
-        : '<span class="price-now">' + fmt(optionPrice(selOpt)) + '</span>'))
+        : '<span class="price-now">' + fmt(optionPrice(selOpt, p)) + '</span>'))
     : (hasSale
       ? '<span class="was">' + fmt(p.price) + '</span><span class="price-now">' + fmt(p.sale_price) + '</span>'
       : (selMega != null
@@ -1425,7 +1597,8 @@ function cardHTML(p) {
     '<span class="card-brand">' + esc(p.brand || '') + '</span>' +
     '<button type="button" class="card-name" data-open="' + esc(String(p.id)) + '" style="background:none;border:none;padding:0;text-align:left;font:inherit;color:inherit"><span>' + esc(p.name) + '</span></button>' +
     '<span class="card-price" data-cardprice="' + esc(String(p.id)) + '">' + priceHTML + '</span>' +
-    (hasOpts ? '<div class="card-opts">' + p.options.map((o) => '<button type="button" class="chip' + (o.label === selOpt.label ? ' active' : '') + '" data-opt="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" data-price="' + (megaSaleLinePrice(p, o) != null ? megaSaleLinePrice(p, o) : optionPrice(o)) + '"' + (o.in_stock ? '' : ' disabled') + '>' + esc(o.label) + '</button>').join('') + '</div>' : '') +
+    (saleRemainingVisible(p) ? saleRemainingHTML(p) : '') +
+    (hasOpts ? '<div class="card-opts">' + p.options.map((o) => '<button type="button" class="chip' + (o.label === selOpt.label ? ' active' : '') + '" data-opt="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" data-price="' + (megaDisplayPrice(p, o) != null ? megaDisplayPrice(p, o) : optionPrice(o, p)) + '"' + (o.in_stock ? '' : ' disabled') + '>' + esc(o.label) + '</button>').join('') + '</div>' : '') +
     '<span class="badge ' + (p.in_stock ? 'in' : 'out') + '">' + esc(p.in_stock ? t('in_stock') : t('out_stock')) + '</span>' +
     '<div class="card-action" data-action="' + esc(String(p.id)) + '">' + cardActionHTML(p) + '</div>' +
     '</div></article>';
@@ -1471,14 +1644,25 @@ function applyCardOption(card, pid, label, price) {
   const p = state.cardProducts[pid];
   if (card && p) {
     const opt = (p.options || []).find((o) => o.label === label) || null;
-    const sale = opt ? optionSalePrice(opt) : null;
-    const mega = opt ? megaSaleLinePrice(p, opt) : null; // fb115
+    const sale = opt ? optionSalePrice(opt, p) : null; // fb117: limit-aware
+    const mega = opt ? megaDisplayPrice(p, opt) : null; // fb115, fb117: limit-aware
     const pe = card.querySelector('[data-cardprice]');
     if (pe) pe.innerHTML = sale != null
       ? '<span class="was">' + fmt(opt.price) + '</span><span class="price-now">' + fmt(sale) + '</span>'
       : (mega != null
         ? '<span class="was">' + fmt(opt.price) + '</span><span class="price-now">' + fmt(mega) + '</span>'
         : '<span class="price-now">' + fmt(price) + '</span>');
+    // fb117: the remaining line follows the picked option too — it only
+    // shows while the picked option (or another discount on the product)
+    // is live and units are left.
+    const oldRem = card.querySelector('.sale-remaining');
+    if (oldRem) oldRem.remove();
+    if (pe && saleRemainingVisible(p)) {
+      const remEl = document.createElement('span');
+      remEl.className = 'sale-remaining';
+      remEl.textContent = t('sale_limit_remaining').replace('{n}', String(saleLimitRemaining(p)));
+      pe.insertAdjacentElement('afterend', remEl);
+    }
     const wrap = card.querySelector('.card-img-wrap');
     const oldBadge = wrap ? wrap.querySelector('.sale-badge') : null;
     if (oldBadge) oldBadge.remove();
@@ -1486,7 +1670,7 @@ function applyCardOption(card, pid, label, price) {
       let badge = null;
       if (mega != null) badge = t('mega_sale_badge');
       else if (sale != null) badge = '−' + Math.round((1 - sale / Number(opt.price)) * 100) + '%';
-      else if (p.options.some((o) => optionSalePrice(o) != null) || (p.sale_featured && p.sale_price != null && p.sale_price !== '') || p.options.some((o) => megaSaleLinePrice(p, o) != null)) badge = t('sale');
+      else if (p.options.some((o) => optionSalePrice(o, p) != null) || (p.sale_featured && p.sale_price != null && p.sale_price !== '' && saleLimitActive(p)) || p.options.some((o) => megaDisplayPrice(p, o) != null)) badge = t('sale'); // fb117
       if (badge) {
         const el = document.createElement('span');
         el.className = 'sale-badge';
@@ -1578,15 +1762,18 @@ async function quickAdd(id, optLabel) {
   } catch (e) { toast(t('error_load')); }
 }
 function addToCart(p, optionLabel, qty) {
-  const price = optionLabel
-    ? optionPrice(p.options.find((o) => o.label === optionLabel) || p.options[0])
-    : unitPrice(p);
+  const opt = optionLabel ? (p.options.find((o) => o.label === optionLabel) || p.options[0]) : null;
+  const price = opt ? optionPrice(opt, p) : unitPrice(p);
+  // fb117: keep the regular price alongside the effective price — the
+  // cart split (first N units at the sale price, the rest full) is
+  // computed from it at render time.
+  const fullPrice = opt ? Number(opt.price) : Number(p.price);
   const key = String(p.id) + '|' + (optionLabel || '');
   const ex = state.cart.find((i) => i.key === key);
   if (ex) ex.qty += qty;
   else state.cart.push({
     key: key, product_id: p.id, option_label: optionLabel || null,
-    name: p.name, brand: p.brand, price: price, image_url: p.image_url || null, qty: qty,
+    name: p.name, brand: p.brand, price: price, full_price: fullPrice, image_url: p.image_url || null, qty: qty,
   });
   saveCart();
   updateCartBadge();
@@ -1769,9 +1956,10 @@ function renderDetail() {
       p.options.map((o) => {
         // fb115: show the 12%-off price (with the original struck through)
         // while the sale is live; an option already on sale keeps its sale.
-        const oMega = megaSaleLinePrice(p, o);
-        const oPrice = optionSalePrice(o) != null
-          ? '<span class="was">' + fmt(o.price) + '</span> ' + fmt(optionSalePrice(o))
+        // fb117: optionSalePrice reads the product's sale limit.
+        const oMega = megaDisplayPrice(p, o); // fb117: limit-aware
+        const oPrice = optionSalePrice(o, p) != null
+          ? '<span class="was">' + fmt(o.price) + '</span> ' + fmt(optionSalePrice(o, p))
           : (oMega != null ? '<span class="was">' + fmt(o.price) + '</span> ' + fmt(oMega) : fmt(o.price));
         return '<button type="button" class="opt-btn' + (state.detailOption === o.label ? ' active' : '') + '" data-opt="' + esc(o.label) + '"' + (o.in_stock ? '' : ' disabled') + '>' +
         esc(o.label) + ' — ' + oPrice + '</button>';
@@ -1786,23 +1974,24 @@ function renderDetail() {
   // fb113: Revlon bundle products (no sale_price, bundle-only discount) get
   // the same plain badge.
   const dOpt = selectedOptionObj();
-  const dSale = dOpt ? optionSalePrice(dOpt) : null;
-  const dMega = dOpt ? megaSaleLinePrice(p, dOpt) : megaSaleLinePrice(p, null); // fb115
-  const dAnyOptSale = Array.isArray(p.options) && p.options.some((o) => optionSalePrice(o) != null);
-  const dAnyMega = Array.isArray(p.options) ? p.options.some((o) => megaSaleLinePrice(p, o) != null) : (megaSaleLinePrice(p, null) != null); // fb115
-  const dProdSale = p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
+  const dSale = dOpt ? optionSalePrice(dOpt, p) : null; // fb117: limit-aware
+  const dMega = dOpt ? megaDisplayPrice(p, dOpt) : megaDisplayPrice(p, null); // fb115, fb117: limit-aware
+  const dAnyOptSale = Array.isArray(p.options) && p.options.some((o) => optionSalePrice(o, p) != null);
+  const dAnyMega = Array.isArray(p.options) ? p.options.some((o) => megaDisplayPrice(p, o) != null) : (megaDisplayPrice(p, null) != null); // fb115, fb117
+  const dProdSale = p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price) && saleLimitActive(p); // fb117
   const dProdPct = dProdSale ? Math.round((1 - Number(p.sale_price) / Number(p.price)) * 100) : 0;
   const detailSaleBadge = (dMega != null)
     ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('mega_sale_badge')) + '</span>'
     : ((dSale != null || (!dOpt && dProdSale))
     ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">−' + (dSale != null ? Math.round((1 - dSale / Number(dOpt.price)) * 100) : dProdPct) + '% ' + esc(t('sale')) + '</span>'
-    : ((dAnyOptSale || dAnyMega || (p.sale_featured && p.sale_price != null && p.sale_price !== '') || p.revlon_bundle) ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : ''));
+    : ((dAnyOptSale || dAnyMega || (p.sale_featured && p.sale_price != null && p.sale_price !== '' && saleLimitActive(p)) || (p.revlon_bundle && saleLimitActive(p))) ? '<span class="badge" style="background:#FDE7F0;color:var(--pink)">' + esc(t('sale')) + '</span>' : '')); // fb117
   $('#detailBody').innerHTML =
     '<div class="card-img">' + img + '</div>' +
     '<div class="detail-brand">' + esc(p.brand || '') + '</div>' +
     '<h2>' + esc(p.name) + '</h2>' +
     '<div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="badge ' + (p.in_stock ? 'in' : 'out') + '">' + esc(p.in_stock ? t('in_stock') : t('out_stock')) + '</span>' +
     detailSaleBadge + '</div>' +
+    (saleRemainingVisible(p) ? '<div style="margin:0 0 8px">' + saleRemainingHTML(p) + '</div>' : '') +
     '<div style="margin:4px 0 10px"><button type="button" class="btn btn-outline" id="detailWishBtn"></button></div>' +
     (p.note ? '<div class="detail-note">' + esc(p.note) + '</div>' : '') +
     optsHTML;
@@ -1828,14 +2017,15 @@ function renderStickyBar() {
   // fb115: show the 12%-off price (with the original struck through) while
   // the sale is live; the cart line still takes the effective price and the
   // mega discount comes off as its own row (like Medicube/Revlon).
-  const mega = opt ? megaSaleLinePrice(p, opt) : megaSaleLinePrice(p, null);
-  const price = mega != null ? mega : (opt ? optionPrice(opt) : unitPrice(p));
+  // fb117: optionPrice/unitPrice read the product's sale limit.
+  const mega = opt ? megaDisplayPrice(p, opt) : megaDisplayPrice(p, null); // fb117: limit-aware
+  const price = mega != null ? mega : (opt ? optionPrice(opt, p) : unitPrice(p));
   const available = opt ? opt.in_stock : p.in_stock;
   // No options + a sale price: show the original price struck through.
   // fb111: strike the original OPTION price too when that option is on sale.
   const origPrice = opt
-    ? (optionSalePrice(opt) != null ? Number(opt.price) : (mega != null ? Number(opt.price) : null))
-    : (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price) ? Number(p.price) : (mega != null ? Number(p.price) : null));
+    ? (optionSalePrice(opt, p) != null ? Number(opt.price) : (mega != null ? Number(opt.price) : null))
+    : (p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price) && saleLimitActive(p) ? Number(p.price) : (mega != null ? Number(p.price) : null));
   const inCart = cartQtyFor(p.id, state.detailOption);
   if (inCart > 0) {
     // fb96: this option is already in the cart — show the cart qty stepper
@@ -1889,18 +2079,24 @@ function renderCart() {
   if (!state.cart.length) {
     wrap.innerHTML = '<div class="empty">' + esc(t('cart_empty')) + '</div>';
   } else {
+    // fb117: one allocation pass for the whole cart — the first
+    // `remaining` units of each limited product get the discount, the
+    // rest pay full price (shared across same-product lines, in order).
+    const alloc = cartSplitAlloc();
     wrap.innerHTML = state.cart.map((i) => {
       const thumb = i.image_url
         ? '<img src="' + esc(i.image_url) + '" alt="" onerror="this.style.display=\'none\'">'
         : esc(t('no_image'));
+      const splitNote = cartSplitNote(i, alloc);
       return '<div class="cart-line">' +
         '<div class="thumb">' + thumb + '</div>' +
         '<div class="info">' +
         '<div class="name">' + esc(i.name) + '</div>' +
         (i.option_label ? '<div class="opt">' + esc(i.option_label) + '</div>' : '') +
+        (splitNote ? '<div class="cart-split">' + esc(splitNote) + '</div>' : '') +
         '<div class="row">' +
         '<div class="qty-stepper"><button type="button" data-dec="' + esc(i.key) + '">−</button><span>' + i.qty + '</span><button type="button" data-inc="' + esc(i.key) + '">+</button></div>' +
-        '<span class="price">' + fmt(i.price * i.qty) + '</span>' +
+        '<span class="price">' + fmt(cartLineTotal(i, alloc)) + '</span>' +
         '</div>' +
         '<div style="margin-top:6px"><button type="button" class="link-btn" data-rm="' + esc(i.key) + '">' + esc(t('remove')) + '</button></div>' +
         '</div></div>';
@@ -1959,7 +2155,7 @@ async function applyCoupon() {
     const phone = (state.user && state.user.phone) || (state.coForm && state.coForm.phone) || '';
     const res = await api('/coupons/validate', { method: 'POST', body: JSON.stringify({ code: code, items: state.cart.map((i) => ({ product_id: i.product_id, qty: i.qty })), phone: phone }), idempotent: true });
     if (res.valid) {
-      state.coupon = { code: res.code || code, type: res.type, value: res.value, brands: res.brands || [], products: res.products || [] };
+      state.coupon = { code: res.code || code, type: res.type, value: res.value, brands: res.brands || [], products: res.products || [], stackable: res.stackable !== false }; // fb117: stackable decides the split-line base
       saveCoupon();
       renderCart();
     } else if (res.reason === 'checkin_only') fail('checkin_only_msg');
@@ -3221,7 +3417,8 @@ async function openOrderDetail(id) {
       '<hr>' +
       items.map((it) => {
         const lineTotal = it.line_total != null ? it.line_total : (it.unit_price != null ? it.unit_price : (it.price || 0)) * (it.qty || 1);
-        return '<div class="line"><span>' + esc(it.product_name || it.name || it.product_id) + (it.option_label ? ' (' + esc(it.option_label) + ')' : '') + ' × ' + (it.qty || 1) + '</span><span>' + fmt(lineTotal) + '</span></div>';
+        const splitNote = orderLineSplitNote(it); // fb117
+        return '<div class="line"><span>' + esc(it.product_name || it.name || it.product_id) + (it.option_label ? ' (' + esc(it.option_label) + ')' : '') + ' × ' + (it.qty || 1) + (splitNote ? '<br><span class="cart-split">' + esc(splitNote) + '</span>' : '') + '</span><span>' + fmt(lineTotal) + '</span></div>';
       }).join('') +
       '<hr>' +
       '<div class="line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(o.subtotal) + '</span></div>' +
@@ -3605,7 +3802,14 @@ async function renderManualOrder(body) {
     '<div class="line"><span>' + esc(t('phone')) + '</span><span>' + esc(m.customer.phone) + '</span></div>' +
     (m.customer.vipActive ? '<div class="line"><span>VIP</span><span>' + esc(t('mo_vip_member')) + '</span></div>' : '') +
     '<hr>' +
-    m.items.map((it) => '<div class="line"><span>' + esc(it.product_name) + (it.option_label ? ' (' + esc(it.option_label) + ')' : '') + ' × ' + it.qty + '</span><span>' + fmt(it.unit_price * it.qty) + '</span></div>').join('') +
+    // fb117: render from the server preview's allocated lines when
+    // present — their line_total already blends discounted + full-price
+    // units, and the split note explains the mix.
+    ((p && p.items && p.items.length) ? p.items : m.items).map((it) => {
+      const lineTotal = it.line_total != null ? it.line_total : it.unit_price * it.qty;
+      const splitNote = orderLineSplitNote(it);
+      return '<div class="line"><span>' + esc(it.product_name) + (it.option_label ? ' (' + esc(it.option_label) + ')' : '') + ' × ' + it.qty + (splitNote ? '<br><span class="cart-split">' + esc(splitNote) + '</span>' : '') + '</span><span>' + fmt(lineTotal) + '</span></div>';
+    }).join('') +
     '<hr>' +
     '<div class="line"><span>' + esc(t('subtotal')) + '</span><span>' + fmt(subtotal) + '</span></div>' +
     (vipDiscount > 0 ? '<div class="line"><span>' + esc(t('vip_discount')) + (p && p.vip_pct ? ' ' + p.vip_pct + '%' : '') + '</span><span>−' + fmt(vipDiscount) + '</span></div>' : '') +
@@ -3725,7 +3929,7 @@ async function mgManualSearchProducts(q) {
       return '<div class="mo-prod"><div class="mo-prod-info"><div class="mo-prod-name">' + esc(p.name) + '</div>' +
         '<div class="mo-prod-meta">' + esc(p.brand || '') + ' • ' + fmt(price) + (hasOpts ? ' ~' : '') + (off ? ' • ' + esc(t('out_stock')) : '') + (p.paused ? ' • ' + esc(t('mo_paused_tag')) : '') + '</div>' +
         (hasOpts ? '<select class="mo-opt" data-pid="' + esc(p.id) + '" style="margin-top:6px;padding:8px;border:1.5px solid var(--line);border-radius:8px;max-width:100%">' +
-          p.options.map((o) => '<option value="' + esc(o.label) + '" data-price="' + optionPrice(o) + '">' + esc(o.label) + ' — ' + fmt(optionPrice(o)) + (optionSalePrice(o) != null ? ' (was ' + fmt(o.price) + ')' : '') + '</option>').join('') + '</select>' : '') +
+          p.options.map((o) => '<option value="' + esc(o.label) + '" data-price="' + optionPrice(o, p) + '">' + esc(o.label) + ' — ' + fmt(optionPrice(o, p)) + (optionSalePrice(o, p) != null ? ' (was ' + fmt(o.price) + ')' : '') + '</option>').join('') + '</select>' : '') +
         '</div>' +
         '<div class="mo-add"><input type="number" class="mo-qty-input" data-pid="' + esc(p.id) + '" value="1" min="1" max="99" style="width:52px;padding:8px;border:1.5px solid var(--line);border-radius:8px">' +
         '<button type="button" class="btn btn-primary" data-mo-add="' + esc(p.id) + '"' + (off ? ' disabled' : '') + '>' + esc(t('mo_add')) + '</button></div></div>';
@@ -3819,7 +4023,8 @@ async function openAdminOrder(id) {
       '<hr>' +
       items.map((it) => {
         const lineTotal = it.line_total != null ? it.line_total : (it.unit_price != null ? it.unit_price : (it.price || 0)) * (it.qty || 1);
-        return '<div class="line"><span>' + esc(it.product_name || it.name || it.product_id) + (it.option_label ? ' (' + esc(it.option_label) + ')' : '') + ' × ' + (it.qty || 1) + '</span><span>' + fmt(lineTotal) + '</span></div>';
+        const splitNote = orderLineSplitNote(it); // fb117
+        return '<div class="line"><span>' + esc(it.product_name || it.name || it.product_id) + (it.option_label ? ' (' + esc(it.option_label) + ')' : '') + ' × ' + (it.qty || 1) + (splitNote ? '<br><span class="cart-split">' + esc(splitNote) + '</span>' : '') + '</span><span>' + fmt(lineTotal) + '</span></div>';
       }).join('') +
       (o.status !== 'delivered' && o.status !== 'cancelled' ? '<div style="margin-top:10px"><button type="button" class="btn btn-outline btn-block" id="adminEditItemsBtn">✏️ ' + esc(t('edit_items')) + '</button></div>' : '') +
       (o.status !== 'delivered' && o.status !== 'cancelled' ? '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('coupon')) + '</div>' +
@@ -4068,7 +4273,7 @@ function renderAdminOrderEdit(o) {
         const items = data.items || [];
         if (!items.length) { res.innerHTML = '<div class="empty">' + esc(t('no_products_found')) + '</div>'; return; }
         res.innerHTML = items.map((p) => '<button type="button" class="order-card" data-addprod="' + esc(String(p.id)) + '" style="text-align:left"><span>' + esc(p.name) + '</span><div class="oc-meta">' + esc(p.brand || '') + ' • ' + fmt(p.price) + '</div>' +
-          (Array.isArray(p.options) && p.options.length ? '<div style="margin-top:6px">' + p.options.map((op) => '<span class="chip" data-addopt="' + esc(String(p.id)) + '" data-optlabel="' + esc(op.label) + '" style="cursor:pointer">' + esc(op.label) + ' — ' + (optionSalePrice(op) != null ? '<span class="was">' + fmt(op.price) + '</span> ' + fmt(optionSalePrice(op)) : fmt(op.price)) + '</span>').join(' ') + '</div>' : '') + '</button>').join('');
+          (Array.isArray(p.options) && p.options.length ? '<div style="margin-top:6px">' + p.options.map((op) => '<span class="chip" data-addopt="' + esc(String(p.id)) + '" data-optlabel="' + esc(op.label) + '" style="cursor:pointer">' + esc(op.label) + ' — ' + (optionSalePrice(op, p) != null ? '<span class="was">' + fmt(op.price) + '</span> ' + fmt(optionSalePrice(op, p)) : fmt(op.price)) + '</span>').join(' ') + '</div>' : '') + '</button>').join('');
         $$('[data-addprod]', res).forEach((b) => b.addEventListener('click', () => {
           const prod = items.find((x) => String(x.id) === b.dataset.addprod);
           if (!prod || (Array.isArray(prod.options) && prod.options.length)) return; // option products use their option chips
@@ -4081,7 +4286,7 @@ function renderAdminOrderEdit(o) {
           const prod = items.find((x) => String(x.id) === ch.dataset.addopt);
           const opt = prod && (prod.options || []).find((x) => x.label === ch.dataset.optlabel);
           if (!prod || !opt) return;
-          editItems.push({ product_id: prod.id, product_name: prod.name, option_label: opt.label, qty: 1, unit_price: optionPrice(opt), line_total: optionPrice(opt) });
+          editItems.push({ product_id: prod.id, product_name: prod.name, option_label: opt.label, qty: 1, unit_price: optionPrice(opt, prod), line_total: optionPrice(opt, prod) });
           paint();
         }));
       } catch (e) { res.innerHTML = '<div class="error-box">' + esc(t('error_load')) + '</div>'; }
@@ -4177,7 +4382,8 @@ function voucherPrintHTML(o, vipScan, showVipScan, printedBy) {
   lines.push('<div class="vp-div"></div>');
   items.forEach((it) => {
     const lineTotal = it.line_total != null ? it.line_total : (it.unit_price != null ? it.unit_price : (it.price || 0)) * (it.qty || 1);
-    lines.push('<div class="vp-item"><span>' + esc((it.product_name || it.name || it.product_id) + (it.option_label ? ' (' + it.option_label + ')' : '') + ' × ' + (it.qty || 1)) + '</span><span>' + esc(fmt(lineTotal)) + '</span></div>');
+    const splitNote = orderLineSplitNote(it); // fb117
+    lines.push('<div class="vp-item"><span>' + esc((it.product_name || it.name || it.product_id) + (it.option_label ? ' (' + it.option_label + ')' : '') + ' × ' + (it.qty || 1)) + (splitNote ? ' — ' + splitNote : '') + '</span><span>' + esc(fmt(lineTotal)) + '</span></div>');
   });
   lines.push('<div class="vp-div"></div>');
   lines.push(row(t('subtotal'), fmt(o.subtotal)));
@@ -4986,6 +5192,7 @@ async function openAddProduct() {
     '<div class="field"><label>' + esc(t('description')) + '</label><input id="apNote" type="text" placeholder="e.g. Skin type — all skin types"></div>' +
     '<div class="field"><label>' + esc(t('price')) + ' (Ks) *</label><input id="apPrice" type="number" min="1" step="500" placeholder="67000"></div>' +
     '<div class="field" id="apSaleField"><label>' + esc(t('sale_price')) + ' (Ks)</label><input id="apSale" type="number" min="0" step="500" placeholder=""></div>' +
+    '<div class="field"><label>' + esc(t('sale_limit_qty')) + '</label><input id="apSaleLimit" type="number" min="1" step="1" placeholder="—"><div class="hint">' + esc(t('sale_limit_hint')) + '</div></div>' +
     '<div class="field"><label>' + esc(t('stock_qty')) + '</label><input id="apStock" type="number" min="0" step="1" placeholder="—"></div>' +
     '<div class="field"><label>' + esc(t('sku')) + '</label><div style="display:flex;gap:6px"><input id="apSku" type="text" placeholder="e.g. 8809213803383" style="flex:1;min-width:0">' + (window.Html5Qrcode ? '<button type="button" class="btn btn-outline" id="apScanBtn">📷 ' + esc(t('scan')) + '</button>' : '') + '</div></div>' +
     '<div class="field"><label>' + esc(t('add_photo')) + '</label><input id="apPhoto" type="file" accept="image/*"><div id="apPhotoPreview" style="margin-top:8px"></div></div>' +
@@ -5032,6 +5239,9 @@ async function openAddProduct() {
     const category = catSel === '__new' ? $('#apNewCategory').value.trim() : catSel;
     const price = Number($('#apPrice').value);
     const saleRaw = $('#apSale').value.trim();
+    // fb117: sale limit qty — blank = no limit, integer >= 1 = cap.
+    const limitRaw = $('#apSaleLimit').value.trim();
+    const limitVal = limitRaw === '' ? null : Number(limitRaw);
     const stockRaw = $('#apStock').value.trim();
     const options = $$('#apOptions .ap-opt-row').map((row) => ({
       label: row.querySelector('[data-aplabel]').value.trim(),
@@ -5043,14 +5253,16 @@ async function openAddProduct() {
     const stockVal = stockRaw === '' ? null : Number(stockRaw);
     if (!name || !brand || (!options.length && (!price || price <= 0)) ||
       options.some((o) => !o.label || !o.price || o.price <= 0 || (o.stock !== null && (!Number.isInteger(o.stock) || o.stock < 0)) || (o.sale_price !== null && (!Number.isFinite(o.sale_price) || o.sale_price < 0))) ||
-      (stockVal !== null && (!Number.isInteger(stockVal) || stockVal < 0))) {
-      err.textContent = t('fill_all'); err.hidden = false; return;
+      (stockVal !== null && (!Number.isInteger(stockVal) || stockVal < 0)) ||
+      (limitVal !== null && (!Number.isInteger(limitVal) || limitVal < 1))) {
+      err.textContent = (limitVal !== null && (!Number.isInteger(limitVal) || limitVal < 1)) ? t('invalid_sale_limit') : t('fill_all'); err.hidden = false; return;
     }
     const payload = {
       name, brand, category,
       note: $('#apNote').value.trim(),
       price: options.length ? undefined : price,
       sale_price: (options.length || saleRaw === '') ? null : Number(saleRaw),
+      sale_limit_qty: limitVal, // fb117
       stock: stockVal,
       sku: $('#apSku').value.trim() || null,
       options: options.length ? options : undefined,
@@ -5108,6 +5320,10 @@ async function openEditProduct(id) {
     '<div class="field"><label>' + esc(t('category')) + '</label><select id="epCategory">' + catOpts + '<option value="__new">' + esc(t('new_category')) + '</option></select></div>' +
     '<div class="field" id="epNewCatField" hidden><label>' + esc(t('new_category')) + '</label><input id="epNewCategory" type="text" placeholder="e.g. Toner"></div>' +
     '<div class="field"><label>' + esc(t('description')) + '</label><input id="epNote" type="text" value="' + esc(p.note || '') + '" placeholder="e.g. Skin type — all skin types"></div>' +
+    // fb117: sale limit qty — blank clears the limit. The sold count
+    // comes from the catalog list (sale_sold).
+    '<div class="field"><label>' + esc(t('sale_limit_qty')) + '</label><input id="epSaleLimit" type="number" min="1" step="1" value="' + (p.sale_limit_qty != null ? p.sale_limit_qty : '') + '" placeholder="—">' +
+    (p.sale_limit_qty != null ? '<div class="hint">' + esc(t('sale_sold_of').replace('{s}', String(p.sale_sold || 0)).replace('{l}', String(p.sale_limit_qty))) + '</div>' : '<div class="hint">' + esc(t('sale_limit_hint')) + '</div>') + '</div>' +
     '<div class="error-box" id="epError" hidden></div>' +
     '<button class="btn btn-primary btn-block" type="button" id="epSubmit">' + esc(t('save_changes')) + '</button>';
   $('#epBrand').addEventListener('change', () => { $('#epNewBrandField').hidden = $('#epBrand').value !== '__new'; });
@@ -5120,10 +5336,14 @@ async function openEditProduct(id) {
     const catSel = $('#epCategory').value;
     const category = catSel === '__new' ? $('#epNewCategory').value.trim() : catSel;
     const note = $('#epNote').value.trim();
+    // fb117: sale limit qty — blank clears the limit, integer >= 1 = cap.
+    const limitRaw = $('#epSaleLimit').value.trim();
+    const limitVal = limitRaw === '' ? null : Number(limitRaw);
     if (!name || !brand) { err.textContent = t('fill_all'); err.hidden = false; return; }
+    if (limitVal !== null && (!Number.isInteger(limitVal) || limitVal < 1)) { err.textContent = t('invalid_sale_limit'); err.hidden = false; return; }
     const btn = $('#epSubmit'); btn.disabled = true;
     try {
-      const updated = await api('/manage/products/' + encodeURIComponent(p.id), { method: 'PATCH', body: JSON.stringify({ name, brand, category, note }), idempotent: true });
+      const updated = await api('/manage/products/' + encodeURIComponent(p.id), { method: 'PATCH', body: JSON.stringify({ name, brand, category, note, sale_limit_qty: limitVal }), idempotent: true });
       Object.assign(p, updated);
       paintMgCatalog();
       closeOverlay('#addProductOverlay', '#addProductModal');
@@ -5192,7 +5412,7 @@ function paintMgCatalog() {
   // fix-batch-82: the product delete button is owner-only, like user delete.
   const isOwner = state.user && (state.user.is_owner || state.user.phone === '095117366');
   if (!mgCatalog.items.length) { wrap.innerHTML = '<div class="empty">' + esc(t('empty')) + '</div>'; return; }
-  wrap.innerHTML = '<table class="mg-table"><thead><tr><th>' + esc(t('products')) + '</th><th>' + esc(t('price')) + '</th><th>' + esc(t('sale_price')) + '</th><th>' + esc(t('stock_qty')) + '</th><th>' + esc(t('selling')) + '</th><th>' + esc(t('sale_featured')) + '</th><th>' + esc(t('best_seller')) + '</th></tr></thead><tbody>' +
+  wrap.innerHTML = '<table class="mg-table"><thead><tr><th>' + esc(t('products')) + '</th><th>' + esc(t('price')) + '</th><th>' + esc(t('sale_price')) + '</th><th>' + esc(t('sale_limit_qty')) + '</th><th>' + esc(t('stock_qty')) + '</th><th>' + esc(t('selling')) + '</th><th>' + esc(t('sale_featured')) + '</th><th>' + esc(t('best_seller')) + '</th></tr></thead><tbody>' +
     mgCatalog.items.map((p) =>
       '<tr><td><div style="display:flex;gap:8px;align-items:flex-start">' +
       '<div data-photo="' + esc(String(p.id)) + '" title="' + esc(p.image_url ? t('change_photo') : t('add_photo')) + '" style="flex:none;cursor:pointer">' +
@@ -5231,6 +5451,11 @@ function paintMgCatalog() {
         // nothing charges.
         ? '<span style="color:var(--muted)">—</span>'
         : '<input type="number" min="0" step="500" value="' + (p.sale_price != null ? p.sale_price : '') + '" placeholder="' + fmt(p.price) + '" data-sale="' + esc(String(p.id)) + '">') + '</td>' +
+      // fb117: sale limit qty — one cap per product (all options share
+      // it). Blank = no limit. The sold count comes from the server
+      // (sale_sold on the manage list).
+      '<td data-label="' + esc(t('sale_limit_qty')) + '"><input type="number" min="1" step="1" value="' + (p.sale_limit_qty != null ? p.sale_limit_qty : '') + '" placeholder="—" data-limit="' + esc(String(p.id)) + '" style="width:64px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">' +
+      (p.sale_limit_qty != null ? '<div style="font-size:11px;color:var(--muted);margin-top:2px">' + esc(t('sale_sold_of').replace('{s}', String(p.sale_sold || 0)).replace('{l}', String(p.sale_limit_qty))) + '</div>' : '') + '</td>' +
       '<td data-label="' + esc(t('stock_qty')) + '">' + (Array.isArray(p.options) && p.options.length
         // Option products keep stock per option (inputs under the name); the
         // cell just shows the total of the managed option stocks.
@@ -5252,6 +5477,22 @@ function paintMgCatalog() {
         await api('/manage/products/' + encodeURIComponent(inp.dataset.sale), { method: 'PATCH', body: JSON.stringify({ sale_price: val }), idempotent: true });
         toast(t('saved'));
       } catch (e) { toast(t('error_load')); }
+    });
+  });
+  // fb117: sale limit qty — blank clears the limit, integer >= 1 sets
+  // the cap. 0 / negative / non-integer is refused client-side (the
+  // server refuses it too).
+  $$('[data-limit]', wrap).forEach((inp) => {
+    inp.addEventListener('change', async () => {
+      const raw = inp.value.trim();
+      const val = raw === '' ? null : Number(raw);
+      if (val !== null && (!Number.isInteger(val) || val < 1)) { toast(t('invalid_sale_limit')); paintMgCatalog(); return; }
+      try {
+        const updated = await api('/manage/products/' + encodeURIComponent(inp.dataset.limit), { method: 'PATCH', body: JSON.stringify({ sale_limit_qty: val }), idempotent: true });
+        const item = mgCatalog.items.find((x) => String(x.id) === inp.dataset.limit);
+        if (item && updated) { Object.assign(item, updated); paintMgCatalog(); }
+        toast(t('saved'));
+      } catch (e) { toast((e.data && e.data.error === 'invalid_sale_limit') ? t('invalid_sale_limit') : t('error_load')); paintMgCatalog(); }
     });
   });
   // Selling price: editable for single-price products. For products with
@@ -5915,17 +6156,18 @@ function wire() {
     const hasOpts = Array.isArray(p.options) && p.options.length > 0;
     // fb111: show the first in-stock option's effective price (with its
     // strike-through when that option is on sale).
+    // fb117: the sale is dead once the product's limit is used up.
     if (hasOpts) {
       const opt = p.options.find((o) => o.in_stock) || p.options[0];
-      const s = optionSalePrice(opt);
+      const s = optionSalePrice(opt, p);
       if (s != null) return '<span class="was">' + fmt(opt.price) + '</span>' + fmt(s);
-      const mg = megaSaleLinePrice(p, opt); // fb115
+      const mg = megaDisplayPrice(p, opt); // fb115, fb117: limit-aware
       if (mg != null) return '<span class="was">' + fmt(opt.price) + '</span>' + fmt(mg);
-      return fmt(optionPrice(opt));
+      return fmt(optionPrice(opt, p));
     }
-    const hasSale = p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price);
+    const hasSale = p.sale_price != null && p.sale_price !== '' && Number(p.sale_price) < Number(p.price) && saleLimitActive(p);
     if (hasSale) return '<span class="was">' + fmt(p.price) + '</span>' + fmt(p.sale_price);
-    const mg = megaSaleLinePrice(p, null); // fb115
+    const mg = megaDisplayPrice(p, null); // fb115, fb117: limit-aware
     if (mg != null) return '<span class="was">' + fmt(p.price) + '</span>' + fmt(mg);
     return fmt(displayPrice(p));
   };
