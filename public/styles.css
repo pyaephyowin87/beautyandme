@@ -439,12 +439,14 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .mg-table .mg-opt-row input{padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;min-width:0;width:auto}
 .mg-table .mg-opt-row input.mg-opt-price{flex:1 1 76px}
 .mg-table .mg-opt-row input.mg-opt-sale{flex:1 1 76px}
+.mg-table .mg-opt-row input.mg-opt-limit{flex:0 1 56px}
 .mg-table .mg-opt-row input.mg-opt-stock{flex:0 1 56px}
 .mg-table .mg-opt-row input.mg-opt-sku{flex:1 1 96px;font-size:12px}
 @media (max-width:640px){
   .mg-opt-label{flex:1 1 100%;font-size:13px}
   .mg-table .mg-opt-row input.mg-opt-price{flex:1 1 90px}
   .mg-table .mg-opt-row input.mg-opt-sale{flex:1 1 90px}
+  .mg-table .mg-opt-row input.mg-opt-limit{flex:0 0 60px}
   .mg-table .mg-opt-row input.mg-opt-stock{flex:0 0 60px}
   .mg-table .mg-opt-row input.mg-opt-sku{flex:1 1 110px}
 }

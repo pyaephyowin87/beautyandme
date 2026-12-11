@@ -45,6 +45,7 @@ const I18N = {
     sale_limit_remaining: 'Sale ဈေးနဲ့ {n} ခုပဲ ကျန်တယ်', sale_limit_qty: 'Sale limit qty',
     sale_limit_hint: 'ဗလာထားရင် ကန့်သတ်ချက် မရှိ — sale ဈေးနဲ့ ရောင်းမယ့် အရေအတွက်ပဲ ကန့်သတ်တယ်',
     sale_sold_of: 'Sale: {s}/{l} ခု ရောင်းပြီးသား', invalid_sale_limit: 'Sale limit qty မမှန်ပါ — 1 ဒါမှမဟုတ် ပိုကြီးတဲ့ ဂဏန်းပဲ ထည့်ပါ',
+    sale_limit_opt_hint: 'Option ပါတဲ့ ပစ္စည်းမှာ limit ကို option တစ်ခုချင်းစီမှာ ထားပါတယ် — Catalog ဇယားမှာ option ဘေးက အကွက်မှာ ထည့်ပါ',
     split_sale_units: '{d} ခု sale ဈေး + {f} ခု full ဈေး', split_mega_units: '{d} ခု Mega Sale ဈေး + {f} ခု full ဈေး', split_promo_units: '{d} ခု လျှော့ဈေး + {f} ခု full ဈေး',
     mega_sale_window: 'Dec 11 ည 8:00 → Dec 12 ည 24:00',
     checkin_invalid: 'Check-in coupon သုံးလို့ မရပါ — ထပ်စစ်ကြည့်ပါ',
@@ -316,6 +317,7 @@ const I18N = {
     sale_limit_remaining: 'Only {n} left at the sale price', sale_limit_qty: 'Sale limit qty',
     sale_limit_hint: 'Leave blank for no limit — caps how many units sell at the sale price',
     sale_sold_of: 'Sale: {s}/{l} sold', invalid_sale_limit: 'Invalid sale limit — enter 1 or more',
+    sale_limit_opt_hint: 'For products with options, set the limit per option in the catalog table, next to each option.',
     split_sale_units: '{d} × sale price + {f} × full price', split_mega_units: '{d} × Mega Sale price + {f} × full price', split_promo_units: '{d} × discounted + {f} × full price',
     mega_sale_window: 'Dec 11 8:00 PM → Dec 12 12:00 AM',
     checkin_invalid: 'Check-in coupon could not be applied — please try again',
@@ -712,9 +714,19 @@ function unitPrice(p) {
 // fb117: pass the product — once its sale limit is used up the option
 // sale is dead too (full price, no badge). Without the product the plain
 // catalog check applies (mega exclusion, admin rows).
+// fb118: the limit is per OPTION now — the option's own sale_remaining
+// rules; the product-level limit is ignored for option products.
+function optionSaleLimitRemaining(opt) {
+  if (!opt || opt.sale_limit_qty == null) return null;
+  return opt.sale_remaining != null ? Math.max(0, Number(opt.sale_remaining)) : null;
+}
+function optionSaleLimitActive(opt) {
+  const rem = optionSaleLimitRemaining(opt);
+  return rem == null || rem > 0;
+}
 function optionSalePrice(opt, p) {
   if (!opt || opt.sale_price == null || opt.sale_price === '') return null;
-  if (p && !saleLimitActive(p)) return null;
+  if (p && !optionSaleLimitActive(opt)) return null;
   const s = Number(opt.sale_price);
   return Number.isFinite(s) && s >= 0 && s < Number(opt.price) ? s : null;
 }
@@ -756,7 +768,15 @@ function saleLimitActive(p) {
 // "Sale ဈေးနဲ့ {n} ခုပဲ ကျန်တယ်" — only while the sale is live and at
 // least one discounted unit is left. This is a SALE-remaining count
 // (website orders only), never a stock quantity.
-function saleRemainingHTML(p) {
+// fb118: pass the selected option for option products — the line follows
+// THAT option's remaining; without an option the product-level line
+// applies (single-price products).
+function saleRemainingHTML(p, opt) {
+  if (opt) {
+    const rem = optionSaleLimitRemaining(opt);
+    if (rem == null || rem <= 0) return '';
+    return '<span class="sale-remaining">' + esc(t('sale_limit_remaining').replace('{n}', String(rem))) + '</span>';
+  }
   if (!p || p.sale_limit_qty == null) return '';
   const rem = saleLimitRemaining(p);
   if (rem == null || rem <= 0) return '';
@@ -777,6 +797,28 @@ function productDiscountedNow(p) {
 }
 function saleRemainingVisible(p) {
   return !!p && p.sale_limit_qty != null && (saleLimitRemaining(p) || 0) > 0 && productDiscountedNow(p);
+}
+// fb118: is THIS option currently discounted — sale price, Mega 12%,
+// Medicube tier or Revlon bundle? The remaining line only makes sense
+// while a discount is actually live on that option.
+function optionDiscountedNow(p, opt) {
+  if (!p || !opt) return false;
+  if (optionSalePrice(opt, p) != null) return true;
+  if (megaDisplayPrice(p, opt) != null) return true;
+  if (p.sale_featured && p.sale_price != null && p.sale_price !== '') return true;
+  if (megaNormBrand(p.brand) === 'medicube') return true;
+  if (p.revlon_bundle) return true;
+  return false;
+}
+// fb118: the remaining line for the SELECTED option (or the product
+// line for single-price products, when opt is null).
+function saleRemainingVisibleForOption(p, opt) {
+  if (opt) {
+    if (opt.sale_limit_qty == null) return false;
+    const rem = optionSaleLimitRemaining(opt);
+    return rem != null && rem > 0 && optionDiscountedNow(p, opt);
+  }
+  return saleRemainingVisible(p);
 }
 function cartCount() { return state.cart.reduce((a, i) => a + i.qty, 0); }
 // fb117: resolve the cached catalog product for a cart line (grid/detail
@@ -807,6 +849,9 @@ function cartDiscountSource(p, i, revlonTotal) {
 // `remaining` units of each limited product get the discount, the rest
 // pay full price. Returns a Map keyed by cart-line key. Recomputed on
 // every render — the cart is small.
+// fb118: option products split per OPTION — each option's own remaining,
+// keyed product + option label, so one option hitting 0 never affects
+// another. Non-option products keep the fb117 per-product counter.
 function cartSplitAlloc() {
   const out = new Map();
   const revlonTotal = state.cart.reduce((a, i) => {
@@ -816,15 +861,20 @@ function cartSplitAlloc() {
   const remaining = {};
   for (const i of state.cart) {
     const p = cartProductFor(i);
-    if (!p || p.sale_limit_qty == null) { out.set(i.key, null); continue; }
+    if (!p) { out.set(i.key, null); continue; }
+    const hasOpts = Array.isArray(p.options) && p.options.length;
+    const opt = hasOpts && i.option_label ? (p.options || []).find((o) => o.label === i.option_label) : null;
+    const limQty = hasOpts ? (opt ? opt.sale_limit_qty : null) : p.sale_limit_qty;
+    if (limQty == null) { out.set(i.key, null); continue; }
     const source = cartDiscountSource(p, i, revlonTotal);
     if (!source) { out.set(i.key, null); continue; }
-    if (remaining[p.id] == null) {
-      const rem = saleLimitRemaining(p);
-      remaining[p.id] = rem == null ? Infinity : rem;
+    const key = hasOpts ? String(p.id) + '|' + (i.option_label || '') : String(p.id);
+    if (remaining[key] == null) {
+      const rem = hasOpts ? optionSaleLimitRemaining(opt) : saleLimitRemaining(p);
+      remaining[key] = rem == null ? Infinity : rem;
     }
-    const dq = Math.min(Number(i.qty) || 0, Math.max(0, remaining[p.id]));
-    remaining[p.id] -= dq;
+    const dq = Math.min(Number(i.qty) || 0, Math.max(0, remaining[key]));
+    remaining[key] -= dq;
     out.set(i.key, { discounted: dq, full: Math.max(0, (Number(i.qty) || 0) - dq), source });
   }
   return out;
@@ -1166,8 +1216,11 @@ function megaSaleLinePrice(p, opt) {
 // itself stays catalog-based: the discount-source detection
 // (cartDiscountSource) and the coupon exclusion must still see a mega
 // line as a mega line.
+// fb118: the gate is the SELECTED option's own limit for option
+// products (or the product limit for single-price products).
 function megaDisplayPrice(p, opt) {
-  if (!saleLimitActive(p)) return null;
+  if (opt) { if (!optionSaleLimitActive(opt)) return null; }
+  else if (!saleLimitActive(p)) return null;
   return megaSaleLinePrice(p, opt);
 }
 function fmtCountdown(ms) {
@@ -1597,7 +1650,7 @@ function cardHTML(p) {
     '<span class="card-brand">' + esc(p.brand || '') + '</span>' +
     '<button type="button" class="card-name" data-open="' + esc(String(p.id)) + '" style="background:none;border:none;padding:0;text-align:left;font:inherit;color:inherit"><span>' + esc(p.name) + '</span></button>' +
     '<span class="card-price" data-cardprice="' + esc(String(p.id)) + '">' + priceHTML + '</span>' +
-    (saleRemainingVisible(p) ? saleRemainingHTML(p) : '') +
+    (saleRemainingVisibleForOption(p, hasOpts ? selOpt : null) ? saleRemainingHTML(p, hasOpts ? selOpt : null) : '') +
     (hasOpts ? '<div class="card-opts">' + p.options.map((o) => '<button type="button" class="chip' + (o.label === selOpt.label ? ' active' : '') + '" data-opt="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" data-price="' + (megaDisplayPrice(p, o) != null ? megaDisplayPrice(p, o) : optionPrice(o, p)) + '"' + (o.in_stock ? '' : ' disabled') + '>' + esc(o.label) + '</button>').join('') + '</div>' : '') +
     '<span class="badge ' + (p.in_stock ? 'in' : 'out') + '">' + esc(p.in_stock ? t('in_stock') : t('out_stock')) + '</span>' +
     '<div class="card-action" data-action="' + esc(String(p.id)) + '">' + cardActionHTML(p) + '</div>' +
@@ -1655,12 +1708,13 @@ function applyCardOption(card, pid, label, price) {
     // fb117: the remaining line follows the picked option too — it only
     // shows while the picked option (or another discount on the product)
     // is live and units are left.
+    // fb118: per-option remaining — the picked option's own count.
     const oldRem = card.querySelector('.sale-remaining');
     if (oldRem) oldRem.remove();
-    if (pe && saleRemainingVisible(p)) {
+    if (pe && saleRemainingVisibleForOption(p, opt)) {
       const remEl = document.createElement('span');
       remEl.className = 'sale-remaining';
-      remEl.textContent = t('sale_limit_remaining').replace('{n}', String(saleLimitRemaining(p)));
+      remEl.textContent = t('sale_limit_remaining').replace('{n}', String(opt ? optionSaleLimitRemaining(opt) : saleLimitRemaining(p)));
       pe.insertAdjacentElement('afterend', remEl);
     }
     const wrap = card.querySelector('.card-img-wrap');
@@ -1991,7 +2045,7 @@ function renderDetail() {
     '<h2>' + esc(p.name) + '</h2>' +
     '<div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="badge ' + (p.in_stock ? 'in' : 'out') + '">' + esc(p.in_stock ? t('in_stock') : t('out_stock')) + '</span>' +
     detailSaleBadge + '</div>' +
-    (saleRemainingVisible(p) ? '<div style="margin:0 0 8px">' + saleRemainingHTML(p) + '</div>' : '') +
+    (saleRemainingVisibleForOption(p, dOpt) ? '<div style="margin:0 0 8px">' + saleRemainingHTML(p, dOpt) + '</div>' : '') +
     '<div style="margin:4px 0 10px"><button type="button" class="btn btn-outline" id="detailWishBtn"></button></div>' +
     (p.note ? '<div class="detail-note">' + esc(p.note) + '</div>' : '') +
     optsHTML;
@@ -5192,7 +5246,7 @@ async function openAddProduct() {
     '<div class="field"><label>' + esc(t('description')) + '</label><input id="apNote" type="text" placeholder="e.g. Skin type — all skin types"></div>' +
     '<div class="field"><label>' + esc(t('price')) + ' (Ks) *</label><input id="apPrice" type="number" min="1" step="500" placeholder="67000"></div>' +
     '<div class="field" id="apSaleField"><label>' + esc(t('sale_price')) + ' (Ks)</label><input id="apSale" type="number" min="0" step="500" placeholder=""></div>' +
-    '<div class="field"><label>' + esc(t('sale_limit_qty')) + '</label><input id="apSaleLimit" type="number" min="1" step="1" placeholder="—"><div class="hint">' + esc(t('sale_limit_hint')) + '</div></div>' +
+    '<div class="field" id="apSaleLimitField"><label>' + esc(t('sale_limit_qty')) + '</label><input id="apSaleLimit" type="number" min="1" step="1" placeholder="—"><div class="hint">' + esc(t('sale_limit_hint')) + '</div></div>' +
     '<div class="field"><label>' + esc(t('stock_qty')) + '</label><input id="apStock" type="number" min="0" step="1" placeholder="—"></div>' +
     '<div class="field"><label>' + esc(t('sku')) + '</label><div style="display:flex;gap:6px"><input id="apSku" type="text" placeholder="e.g. 8809213803383" style="flex:1;min-width:0">' + (window.Html5Qrcode ? '<button type="button" class="btn btn-outline" id="apScanBtn">📷 ' + esc(t('scan')) + '</button>' : '') + '</div></div>' +
     '<div class="field"><label>' + esc(t('add_photo')) + '</label><input id="apPhoto" type="file" accept="image/*"><div id="apPhotoPreview" style="margin-top:8px"></div></div>' +
@@ -5203,7 +5257,7 @@ async function openAddProduct() {
   const syncApCatField = () => { $('#apNewCatField').hidden = $('#apCategory').value !== '__new'; };
   $('#apCategory').addEventListener('change', syncApCatField);
   syncApCatField();
-  const syncApSaleField = () => { $('#apSaleField').hidden = $('#apOptions').children.length > 0; };
+  const syncApSaleField = () => { const hasOpts = $('#apOptions').children.length > 0; $('#apSaleField').hidden = hasOpts; $('#apSaleLimitField').hidden = hasOpts; };
   const addOptRow = () => {
     const row = document.createElement('div');
     row.className = 'ap-opt-row';
@@ -5213,6 +5267,8 @@ async function openAddProduct() {
       '<input type="number" min="1" step="500" data-apprice placeholder="Ks" style="width:92px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       // fb111: each new option can carry its own sale price.
       '<input type="number" min="0" step="500" data-apsale placeholder="' + esc(t('sale_price')) + '" style="width:92px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
+      // fb118: each new option can carry its own sale limit.
+      '<input type="number" min="1" step="1" data-aplmit placeholder="' + esc(t('sale_limit_qty')) + '" style="width:64px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       '<input type="number" min="0" step="1" data-apstock placeholder="—" style="width:64px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       '<input type="text" data-apsku placeholder="SKU" style="width:110px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       '<button type="button" data-aprm style="border:0;background:none;color:var(--muted);font-size:16px;padding:0 4px">✕</button>';
@@ -5247,15 +5303,18 @@ async function openAddProduct() {
       label: row.querySelector('[data-aplabel]').value.trim(),
       price: Number(row.querySelector('[data-apprice]').value),
       sale_price: row.querySelector('[data-apsale]').value.trim() === '' ? null : Number(row.querySelector('[data-apsale]').value),
+      // fb118: per-option sale limit — blank = no limit for this option.
+      sale_limit_qty: row.querySelector('[data-aplmit]').value.trim() === '' ? null : Number(row.querySelector('[data-aplmit]').value),
       stock: row.querySelector('[data-apstock]').value.trim() === '' ? null : Number(row.querySelector('[data-apstock]').value),
       sku: row.querySelector('[data-apsku]').value.trim() || null,
     }));
     const stockVal = stockRaw === '' ? null : Number(stockRaw);
+    const badOptLimit = options.some((o) => o.sale_limit_qty !== null && (!Number.isInteger(o.sale_limit_qty) || o.sale_limit_qty < 1));
     if (!name || !brand || (!options.length && (!price || price <= 0)) ||
       options.some((o) => !o.label || !o.price || o.price <= 0 || (o.stock !== null && (!Number.isInteger(o.stock) || o.stock < 0)) || (o.sale_price !== null && (!Number.isFinite(o.sale_price) || o.sale_price < 0))) ||
       (stockVal !== null && (!Number.isInteger(stockVal) || stockVal < 0)) ||
-      (limitVal !== null && (!Number.isInteger(limitVal) || limitVal < 1))) {
-      err.textContent = (limitVal !== null && (!Number.isInteger(limitVal) || limitVal < 1)) ? t('invalid_sale_limit') : t('fill_all'); err.hidden = false; return;
+      (limitVal !== null && (!Number.isInteger(limitVal) || limitVal < 1)) || badOptLimit) {
+      err.textContent = ((limitVal !== null && (!Number.isInteger(limitVal) || limitVal < 1)) || badOptLimit) ? t('invalid_sale_limit') : t('fill_all'); err.hidden = false; return;
     }
     const payload = {
       name, brand, category,
@@ -5322,8 +5381,13 @@ async function openEditProduct(id) {
     '<div class="field"><label>' + esc(t('description')) + '</label><input id="epNote" type="text" value="' + esc(p.note || '') + '" placeholder="e.g. Skin type — all skin types"></div>' +
     // fb117: sale limit qty — blank clears the limit. The sold count
     // comes from the catalog list (sale_sold).
-    '<div class="field"><label>' + esc(t('sale_limit_qty')) + '</label><input id="epSaleLimit" type="number" min="1" step="1" value="' + (p.sale_limit_qty != null ? p.sale_limit_qty : '') + '" placeholder="—">' +
-    (p.sale_limit_qty != null ? '<div class="hint">' + esc(t('sale_sold_of').replace('{s}', String(p.sale_sold || 0)).replace('{l}', String(p.sale_limit_qty))) + '</div>' : '<div class="hint">' + esc(t('sale_limit_hint')) + '</div>') + '</div>' +
+    // fb118: option products set the limit per option in the catalog
+    // table (next to each option's sale price), so the product-level
+    // field is not shown here — only the hint.
+    (Array.isArray(p.options) && p.options.length
+      ? '<div class="field"><label>' + esc(t('sale_limit_qty')) + '</label><div class="hint">' + esc(t('sale_limit_opt_hint')) + '</div></div>'
+      : '<div class="field"><label>' + esc(t('sale_limit_qty')) + '</label><input id="epSaleLimit" type="number" min="1" step="1" value="' + (p.sale_limit_qty != null ? p.sale_limit_qty : '') + '" placeholder="—">' +
+        (p.sale_limit_qty != null ? '<div class="hint">' + esc(t('sale_sold_of').replace('{s}', String(p.sale_sold || 0)).replace('{l}', String(p.sale_limit_qty))) + '</div>' : '<div class="hint">' + esc(t('sale_limit_hint')) + '</div>') + '</div>') +
     '<div class="error-box" id="epError" hidden></div>' +
     '<button class="btn btn-primary btn-block" type="button" id="epSubmit">' + esc(t('save_changes')) + '</button>';
   $('#epBrand').addEventListener('change', () => { $('#epNewBrandField').hidden = $('#epBrand').value !== '__new'; });
@@ -5337,13 +5401,18 @@ async function openEditProduct(id) {
     const category = catSel === '__new' ? $('#epNewCategory').value.trim() : catSel;
     const note = $('#epNote').value.trim();
     // fb117: sale limit qty — blank clears the limit, integer >= 1 = cap.
-    const limitRaw = $('#epSaleLimit').value.trim();
-    const limitVal = limitRaw === '' ? null : Number(limitRaw);
+    // fb118: the field is absent for option products (no product-level
+    // limit there), so limitVal stays undefined and is not sent.
+    const limitEl = $('#epSaleLimit');
+    const limitRaw = limitEl ? limitEl.value.trim() : '';
+    const limitVal = limitEl ? (limitRaw === '' ? null : Number(limitRaw)) : undefined;
     if (!name || !brand) { err.textContent = t('fill_all'); err.hidden = false; return; }
-    if (limitVal !== null && (!Number.isInteger(limitVal) || limitVal < 1)) { err.textContent = t('invalid_sale_limit'); err.hidden = false; return; }
+    if (limitVal !== undefined && limitVal !== null && (!Number.isInteger(limitVal) || limitVal < 1)) { err.textContent = t('invalid_sale_limit'); err.hidden = false; return; }
     const btn = $('#epSubmit'); btn.disabled = true;
     try {
-      const updated = await api('/manage/products/' + encodeURIComponent(p.id), { method: 'PATCH', body: JSON.stringify({ name, brand, category, note, sale_limit_qty: limitVal }), idempotent: true });
+      const body = { name, brand, category, note };
+      if (limitVal !== undefined) body.sale_limit_qty = limitVal;
+      const updated = await api('/manage/products/' + encodeURIComponent(p.id), { method: 'PATCH', body: JSON.stringify(body), idempotent: true });
       Object.assign(p, updated);
       paintMgCatalog();
       closeOverlay('#addProductOverlay', '#addProductModal');
@@ -5436,9 +5505,13 @@ function paintMgCatalog() {
         // narrow Android screen the label takes its own line and the three
         // inputs share the line below, so nothing is cut off or overlaps.
         // fb111: a fourth input — the option's OWN sale price.
+        // fb118: a fifth input — the option's OWN sale limit qty, with
+        // the sold count beside it when a limit is set.
         '<div class="mg-opt-row"><span class="mg-opt-label">' + esc(o.label) + '</span>' +
         '<input class="mg-opt-price" type="number" min="1" step="500" value="' + o.price + '" data-optprice="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
         '<input class="mg-opt-sale" type="number" min="0" step="500" value="' + (o.sale_price != null ? o.sale_price : (oi === optionSalePrefillIdx(p) ? p.sale_price : '')) + '" placeholder="' + fmt(o.price) + '" title="' + esc(t('sale_price')) + '" data-optsale="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
+        '<input class="mg-opt-limit" type="number" min="1" step="1" value="' + (o.sale_limit_qty != null ? o.sale_limit_qty : '') + '" placeholder="—" title="' + esc(t('sale_limit_qty')) + '" data-optlimit="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
+        (o.sale_limit_qty != null ? '<span style="font-size:11px;color:var(--muted)">' + esc(t('sale_sold_of').replace('{s}', String(o.sale_sold || 0)).replace('{l}', String(o.sale_limit_qty))) + '</span>' : '') +
         '<input class="mg-opt-stock" type="number" min="0" step="1" value="' + (o.stock != null ? o.stock : '') + '" placeholder="—" title="' + esc(t('stock_qty')) + ' — 0 = ' + esc(t('out_stock')) + '" data-optstock="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
         '<input class="mg-opt-sku" type="text" value="' + esc(o.sku || '') + '" placeholder="SKU" data-optsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '"></div>').join('') + '</div>' : '') +
       '</div></div></td>' +
@@ -5451,11 +5524,15 @@ function paintMgCatalog() {
         // nothing charges.
         ? '<span style="color:var(--muted)">—</span>'
         : '<input type="number" min="0" step="500" value="' + (p.sale_price != null ? p.sale_price : '') + '" placeholder="' + fmt(p.price) + '" data-sale="' + esc(String(p.id)) + '">') + '</td>' +
-      // fb117: sale limit qty — one cap per product (all options share
-      // it). Blank = no limit. The sold count comes from the server
-      // (sale_sold on the manage list).
-      '<td data-label="' + esc(t('sale_limit_qty')) + '"><input type="number" min="1" step="1" value="' + (p.sale_limit_qty != null ? p.sale_limit_qty : '') + '" placeholder="—" data-limit="' + esc(String(p.id)) + '" style="width:64px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">' +
-      (p.sale_limit_qty != null ? '<div style="font-size:11px;color:var(--muted);margin-top:2px">' + esc(t('sale_sold_of').replace('{s}', String(p.sale_sold || 0)).replace('{l}', String(p.sale_limit_qty))) + '</div>' : '') + '</td>' +
+      // fb117: sale limit qty — one cap per product. Blank = no limit.
+      // The sold count comes from the server (sale_sold on the manage
+      // list). fb118: option products keep their limits per option (the
+      // boxes under the name) — a product-level value here would set a
+      // cap nothing charges, so the cell shows "—" like sale_price.
+      '<td data-label="' + esc(t('sale_limit_qty')) + '">' + (Array.isArray(p.options) && p.options.length
+        ? '<span style="color:var(--muted)">—</span>'
+        : '<input type="number" min="1" step="1" value="' + (p.sale_limit_qty != null ? p.sale_limit_qty : '') + '" placeholder="—" data-limit="' + esc(String(p.id)) + '" style="width:64px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">' +
+          (p.sale_limit_qty != null ? '<div style="font-size:11px;color:var(--muted);margin-top:2px">' + esc(t('sale_sold_of').replace('{s}', String(p.sale_sold || 0)).replace('{l}', String(p.sale_limit_qty))) + '</div>' : '')) + '</td>' +
       '<td data-label="' + esc(t('stock_qty')) + '">' + (Array.isArray(p.options) && p.options.length
         // Option products keep stock per option (inputs under the name); the
         // cell just shows the total of the managed option stocks.
@@ -5544,6 +5621,43 @@ function paintMgCatalog() {
         if (item && updated) { Object.assign(item, updated); paintMgCatalog(); }
         toast(t('saved'));
       } catch (e) { toast(t('error_load')); paintMgCatalog(); }
+    });
+  });
+  // fb118: per-option sale limit — sends the FULL map so editing one
+  // option never loses the others' limits. Empty = no limit for that
+  // option. The PATCH also clears any stale product-level limit.
+  $$('[data-optlimit]', wrap).forEach((inp) => {
+    inp.addEventListener('change', async () => {
+      const pid = inp.dataset.optlimit;
+      const map = {};
+      let bad = false;
+      $$('[data-optlimit="' + pid + '"]', wrap).forEach((el) => {
+        const raw = el.value.trim();
+        const v = raw === '' ? null : Number(raw);
+        if (v !== null && (!Number.isInteger(v) || v < 1)) bad = true;
+        map[el.dataset.label] = v;
+      });
+      if (bad) { toast(t('invalid_sale_limit')); paintMgCatalog(); return; }
+      try {
+        const updated = await api('/manage/products/' + encodeURIComponent(pid), { method: 'PATCH', body: JSON.stringify({ option_sale_limits: map }), idempotent: true });
+        const item = mgCatalog.items.find((x) => String(x.id) === pid);
+        if (item && updated) {
+          // The PATCH response is the stored record — it carries no
+          // per-option sold counts, so keep the ones the list had and
+          // recompute the remaining from the new limit.
+          const oldOpts = item.options || [];
+          Object.assign(item, updated);
+          if (Array.isArray(item.options)) item.options.forEach((o) => {
+            const old = oldOpts.find((x) => x.label === o.label);
+            if (old && old.sale_sold != null) {
+              o.sale_sold = old.sale_sold;
+              if (o.sale_limit_qty != null) o.sale_remaining = Math.max(0, o.sale_limit_qty - old.sale_sold);
+            }
+          });
+          paintMgCatalog();
+        }
+        toast(t('saved'));
+      } catch (e) { toast((e.data && e.data.error === 'invalid_sale_limit') ? t('invalid_sale_limit') : t('error_load')); paintMgCatalog(); }
     });
   });
   // Website stock: empty = not managed on the website, 0 = sold out.

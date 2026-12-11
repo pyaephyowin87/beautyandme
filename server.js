@@ -210,19 +210,34 @@ function publicProduct(p, usageMap) {
   // so the frontend can show the sale price + "Sale ဈေးနဲ့ X ခုပဲ ကျန်တယ်"
   // and hide the sale entirely once the limit is used up. This is a
   // SALE-remaining count (website orders only), never a stock quantity.
-  if (p.sale_limit_qty != null) {
-    out.sale_limit_qty = p.sale_limit_qty;
-    out.sale_remaining = usageMap ? saleLimitRemainingFor(p, usageMap) : null;
+  // fb118: per-OPTION limits — each option carries its own cap, so a
+  // product WITH options never carries a product-level limit here (it is
+  // ignored for option products); the per-option fields live on the
+  // option objects below.
+  if (!Array.isArray(p.options) || !p.options.length) {
+    if (p.sale_limit_qty != null) {
+      out.sale_limit_qty = p.sale_limit_qty;
+      out.sale_remaining = usageMap ? saleLimitRemainingFor(p, usageMap) : null;
+    }
   }
   if (p.note) out.note = p.note;
   if (Array.isArray(p.options)) {
-    out.options = p.options.map((o) => ({
-      label: o.label,
-      price: o.price,
-      sale_price: o.sale_price ?? null,
-      in_stock: o.in_stock,
-      sku: o.sku || null,
-    }));
+    out.options = p.options.map((o) => {
+      const oo = {
+        label: o.label,
+        price: o.price,
+        sale_price: o.sale_price ?? null,
+        in_stock: o.in_stock,
+        sku: o.sku || null,
+      };
+      // fb118: the option's own limit + remaining (only when a limit is
+      // set); without a limit the option is unlimited at the sale price.
+      if (o.sale_limit_qty != null) {
+        oo.sale_limit_qty = o.sale_limit_qty;
+        oo.sale_remaining = usageMap ? saleLimitRemainingForOption(p, o.label, usageMap) : null;
+      }
+      return oo;
+    });
   }
   return out;
 }
@@ -456,15 +471,49 @@ function hasRealSalePrice(product, optionLabel) {
   return product.sale_price != null && product.sale_price < product.price;
 }
 // Discounted units still available for one product (null = no limit).
+// fb118: usage is { byProduct, byOption } — the product counter lives in
+// byProduct; option counters live in byOption keyed
+// `productId + '\0' + normName(optionLabel)`.
 function saleLimitRemainingFor(product, usage) {
   if (!product || product.sale_limit_qty == null) return null;
-  return Math.max(0, Number(product.sale_limit_qty) - ((usage && usage[product.id]) || 0));
+  return Math.max(0, Number(product.sale_limit_qty) - ((usage && usage.byProduct && usage.byProduct[product.id]) || 0));
+}
+// fb118: discounted units still available for ONE option of a variation
+// product (null = that option has no limit). A product WITH options is
+// ruled only by its per-option limits — the product-level limit is
+// ignored for it, so this never falls back to saleLimitRemainingFor.
+function saleLimitRemainingForOption(product, optionLabel, usage) {
+  if (!product || !Array.isArray(product.options) || !product.options.length) return null;
+  const opt = optionLabel ? product.options.find((o) => normName(o.label) === normName(optionLabel)) : null;
+  if (!opt || opt.sale_limit_qty == null) return null;
+  const key = product.id + '\0' + normName(optionLabel);
+  return Math.max(0, Number(opt.sale_limit_qty) - ((usage && usage.byOption && usage.byOption[key]) || 0));
+}
+// fb118: is ANY discounted unit still available for this product — for
+// the Sale-section filter. An option product stays in Sale while any
+// option that is actually discounted (real sale price, or the fb99 flag
+// case) still has remaining; an option with no limit never runs out.
+function saleLimitAnyRemaining(p, usage) {
+  if (!p) return true;
+  if (Array.isArray(p.options) && p.options.length) {
+    const flag = Boolean(p.sale_featured) && p.sale_price != null;
+    for (const o of p.options) {
+      if (optionSalePrice(o) == null && !flag) continue;
+      if (saleLimitRemainingForOption(p, o.label, usage) !== 0) return true;
+    }
+    return false;
+  }
+  return saleLimitRemainingFor(p, usage) !== 0;
 }
 // How many units of each product have been sold at a discounted price in
 // website orders (non-cancelled only; owner-deleted orders are gone from
 // the list, so their units free up automatically). excludeOrderId: when
 // re-pricing an existing order, that order's own units must not count
 // against itself.
+// fb118: returns { byProduct, byOption } — option lines count per
+// (product, option label); non-option lines count per product, as in
+// fb117. The fb117 shape (a flat per-product map) is gone: every caller
+// reads the new shape.
 // Legacy orders (placed before fb117) store no per-line split, so they
 // are inferred: a line priced below its current regular price counts
 // fully; the fb99 flag case counts too; Medicube/Revlon/Mega order-level
@@ -476,7 +525,13 @@ async function saleLimitUsage(excludeOrderId) {
   const orders = await store.listOrders();
   const products = await store.listProducts();
   const byId = new Map(products.map((p) => [p.id, p]));
-  const used = {};
+  const byProduct = {};
+  const byOption = {};
+  const add = (productId, optionLabel, n) => {
+    if (!n || n <= 0) return;
+    if (optionLabel) byOption[productId + '\0' + normName(optionLabel)] = (byOption[productId + '\0' + normName(optionLabel)] || 0) + n;
+    else byProduct[productId] = (byProduct[productId] || 0) + n;
+  };
   for (const o of orders || []) {
     if (!o || o.status === 'cancelled' || o.id === excludeOrderId) continue;
     // Order-level promo quantities are spread across their lines in
@@ -487,13 +542,18 @@ async function saleLimitUsage(excludeOrderId) {
     const inMegaWindow = o.created_at && Date.parse(o.created_at) >= MEGA_SALE_START_MS && Date.parse(o.created_at) < MEGA_SALE_END_MS;
     for (const it of o.items || []) {
       if (!it || !it.product_id) continue;
+      const p = byId.get(it.product_id);
+      const qty = Number(it.qty) || 0;
+      if (!p || qty <= 0) continue;
+      // fb118: option lines count against their own option; a line
+      // whose option label no longer matches any current option still
+      // counts under its stored label (its option is gone, so no live
+      // limit can ever read it back — harmless).
+      const optLabel = (Array.isArray(p.options) && p.options.length && it.option_label) ? it.option_label : null;
       let n = 0;
       if (it.discounted_qty != null) {
         n = Number(it.discounted_qty) || 0;
       } else {
-        const p = byId.get(it.product_id);
-        const qty = Number(it.qty) || 0;
-        if (!p || qty <= 0) continue;
         const regular = regularUnitPrice(p, it.option_label);
         if (regular != null && it.unit_price != null && Number(it.unit_price) < regular) {
           n = qty; // sale_price / option sale_price line
@@ -507,10 +567,10 @@ async function saleLimitUsage(excludeOrderId) {
           n = Math.min(qty, megaLeft); megaLeft -= n;
         }
       }
-      if (n > 0) used[it.product_id] = (used[it.product_id] || 0) + n;
+      add(it.product_id, optLabel, n);
     }
   }
-  return used;
+  return { byProduct, byOption };
 }
 // Which discount (if any) applies to one line. `unitPrice` is the line's
 // effective unit price, `fullPrice` its regular price. Snapshot truth
@@ -549,7 +609,23 @@ async function allocateSaleLimits(items, { nowMs, excludeOrderId } = {}) {
     it.discount_source = source;
     let disc = 0;
     if (source) {
-      if (p && p.sale_limit_qty != null) {
+      // fb118: option products allocate per OPTION — each option's own
+      // remaining, keyed product + option label, so one option hitting
+      // 0 never affects another. The product-level limit is ignored for
+      // option products. Non-option products keep the fb117 per-product
+      // counter.
+      const hasOpts = p && Array.isArray(p.options) && p.options.length;
+      if (hasOpts) {
+        const opt = it.option_label ? p.options.find((o) => normName(o.label) === normName(it.option_label)) : null;
+        if (opt && opt.sale_limit_qty != null) {
+          const key = p.id + '\0' + normName(it.option_label);
+          if (remaining[key] == null) remaining[key] = saleLimitRemainingForOption(p, it.option_label, usage);
+          disc = Math.min(qty, Math.max(0, remaining[key]));
+          remaining[key] -= disc;
+        } else {
+          disc = qty;
+        }
+      } else if (p && p.sale_limit_qty != null) {
         if (remaining[p.id] == null) remaining[p.id] = saleLimitRemainingFor(p, usage);
         disc = Math.min(qty, Math.max(0, remaining[p.id]));
         remaining[p.id] -= disc;
@@ -1023,7 +1099,10 @@ app.get('/api/products', async (req, res, next) => {
     else if (section === 'sale') {
       // fb117: a product whose sale limit is used up is no longer on sale
       // — it leaves the Sale section (full price, no badge).
-      items = items.filter((p) => isOnSale(p) && saleLimitRemainingFor(p, usage) !== 0);
+      // fb118: for option products, any option with remaining keeps it
+      // listed; only when every discounted option is used up does it
+      // leave.
+      items = items.filter((p) => isOnSale(p) && saleLimitAnyRemaining(p, usage));
       // Featured sale items first, the rest keep their order.
       items.sort((a, b) => (b.sale_featured ? 1 : 0) - (a.sale_featured ? 1 : 0));
     }
@@ -4208,10 +4287,18 @@ app.get('/api/manage/products', authMiddleware, managerMiddleware, async (req, r
     const total = items.length;
     // fb117: per-product sale-limit counts for the catalog table ("Sale:
     // x/y sold") — one usage scan per request.
+    // fb118: option products get the same counts per OPTION.
     const usage = await saleLimitUsage();
     const page = items.slice(offset, offset + limit).map((p) => {
+      if (Array.isArray(p.options) && p.options.length) {
+        const options = p.options.map((o) => {
+          if (o.sale_limit_qty == null) return o;
+          return { ...o, sale_sold: (usage.byOption && usage.byOption[p.id + '\0' + normName(o.label)]) || 0, sale_remaining: saleLimitRemainingForOption(p, o.label, usage) };
+        });
+        return { ...p, options };
+      }
       if (p.sale_limit_qty == null) return p;
-      return { ...p, sale_sold: (usage && usage[p.id]) || 0, sale_remaining: saleLimitRemainingFor(p, usage) };
+      return { ...p, sale_sold: (usage.byProduct && usage.byProduct[p.id]) || 0, sale_remaining: saleLimitRemainingFor(p, usage) };
     });
     return res.json({ items: page, total, counts });
   } catch (err) { return next(err); }
@@ -4240,7 +4327,9 @@ app.post('/api/manage/products', authMiddleware, managerMiddleware, async (req, 
       ? null : Number(b.sale_price);
     if (salePrice != null && (!Number.isFinite(salePrice) || salePrice < 0)) return res.status(400).json({ error: 'invalid_sale_price' });
     // fb117: sale limit qty — null/blank = no limit, integer >= 1 = cap.
-    const saleLimitQty = cleanSaleLimitQty(b.sale_limit_qty);
+    // fb118: ignored when options are given (each option carries its own
+    // limit now), mirroring the sale-price rule above.
+    const saleLimitQty = hasOptions ? null : cleanSaleLimitQty(b.sale_limit_qty);
     if (saleLimitQty === undefined) return res.status(400).json({ error: 'invalid_sale_limit' });
     const stock = b.stock == null || b.stock === '' ? null : Number(b.stock);
     if (stock != null && (!Number.isInteger(stock) || stock < 0)) return res.status(400).json({ error: 'invalid_stock' });
@@ -4261,7 +4350,10 @@ app.post('/api/manage/products', authMiddleware, managerMiddleware, async (req, 
         // fb111: per-option sale price (null = no sale for this option).
         const osale = o.sale_price == null || o.sale_price === '' ? null : Number(o.sale_price);
         if (osale != null && (!Number.isFinite(osale) || osale < 0)) return res.status(400).json({ error: 'invalid_sale_price' });
-        options.push({ label, price: oprice, sale_price: osale, stock: ostock, in_stock: ostock != null ? ostock > 0 : true, sku: String(o.sku || '').trim() || null });
+        // fb118: per-option sale limit qty (null = no limit for this option).
+        const olim = cleanSaleLimitQty(o.sale_limit_qty);
+        if (olim === undefined) return res.status(400).json({ error: 'invalid_sale_limit' });
+        options.push({ label, price: oprice, sale_price: osale, stock: ostock, in_stock: ostock != null ? ostock > 0 : true, sku: String(o.sku || '').trim() || null, sale_limit_qty: olim });
       }
     }
     // Photo (optional): a data URL, same limits as the photo-upload endpoint.
@@ -4339,7 +4431,7 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
   try {
     const p = await store.getProduct(req.params.id);
     if (!p || p.deleted) return res.status(404).json({ error: 'product_not_found' });
-    const { sale_price, is_new, best_seller, sale_featured, paused, price, option_prices, option_sale_prices, stock, option_stock, name, brand, category, note, sku, option_skus, sale_limit_qty } = req.body || {};
+    const { sale_price, is_new, best_seller, sale_featured, paused, price, option_prices, option_sale_prices, option_sale_limits, stock, option_stock, name, brand, category, note, sku, option_skus, sale_limit_qty } = req.body || {};
     const before = {
       price: p.price, sale_price: p.sale_price,
       sale_limit_qty: p.sale_limit_qty ?? null, // fb117
@@ -4348,7 +4440,7 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
       paused: Boolean(p.paused),
       name: p.name, brand: p.brand, category: p.category || '', note: p.note || '',
       sku: p.sku ?? null,
-      options: Array.isArray(p.options) ? p.options.map((o) => ({ label: o.label, price: o.price, sale_price: o.sale_price ?? null, stock: o.stock ?? null, sku: o.sku ?? null })) : [],
+      options: Array.isArray(p.options) ? p.options.map((o) => ({ label: o.label, price: o.price, sale_price: o.sale_price ?? null, sale_limit_qty: o.sale_limit_qty ?? null, stock: o.stock ?? null, sku: o.sku ?? null })) : [],
     };
     // Name / brand / category / description. The id (slug) never changes on
     // rename: orders, wishlists and carts reference the id, and the slug is
@@ -4416,6 +4508,23 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
         if (opt) opt.sale_price = val;
       }
       p.sale_price = null;
+    }
+    // fb118: per-option sale limits. Sent as a FULL map {label: limit|null}
+    // (null/blank clears that option's limit), mirroring option sale
+    // prices above. Once options carry their own limits, the
+    // product-level limit is cleared — one source of truth for option
+    // products (a stale product-level limit would be invisible and
+    // ignored by pricing anyway).
+    if (option_sale_limits !== undefined && Array.isArray(p.options) && p.options.length) {
+      const entries = Object.entries(option_sale_limits);
+      for (const [label, val] of entries) {
+        if (cleanSaleLimitQty(val) === undefined) return res.status(400).json({ error: 'invalid_sale_limit' });
+      }
+      for (const [label, val] of entries) {
+        const opt = p.options.find((o) => normName(o.label) === normName(label));
+        if (opt) opt.sale_limit_qty = cleanSaleLimitQty(val);
+      }
+      p.sale_limit_qty = null;
     }
     // Website stock (online allocation). Empty (null) = not managed on the
     // website — the stored in_stock boolean rules, as today. 0 = sold out.
@@ -4520,6 +4629,7 @@ app.patch('/api/manage/products/:id', authMiddleware, managerMiddleware, async (
         const b = before.options.find((x) => normName(x.label) === normName(o.label));
         if (b && b.price !== o.price) changes.push(`${o.label}: ${b.price} → ${o.price} Ks`);
         if (b && (b.sale_price ?? null) !== (o.sale_price ?? null)) changes.push(`${o.label} sale: ${b.sale_price == null ? '—' : b.sale_price} → ${o.sale_price == null ? '—' : o.sale_price} Ks`);
+        if (b && (b.sale_limit_qty ?? null) !== (o.sale_limit_qty ?? null)) changes.push(`${o.label} sale limit: ${b.sale_limit_qty == null ? '—' : b.sale_limit_qty} → ${o.sale_limit_qty == null ? '—' : o.sale_limit_qty}`); // fb118
         if (b && (b.stock ?? null) !== (o.stock ?? null)) changes.push(`${o.label} stock: ${b.stock == null ? '—' : b.stock} → ${o.stock == null ? '—' : o.stock}`);
         if (b && (b.sku ?? null) !== (o.sku ?? null)) changes.push(`${o.label} sku: ${b.sku || '—'} → ${o.sku || '—'}`);
       }
