@@ -2595,47 +2595,37 @@ async function adminVipFor(custPhone, calcItems, subtotal) {
   };
 }
 
-// fix-batch-89: sequential voucher numbers (Pyae 2026-12-01 — no more
-// random suffixes). One shared helper for checkout + admin orders:
-// BM-YYYYMMDD-NNNN, where NNNN is the highest suffix already used that
-// day + 1, across ALL orders (cancelled orders included — their numbers
-// are never reused). A fresh day starts at 0001; past 9999 the number
-// simply grows to 5 digits rather than failing or wrapping. Old random
-// numbers stay exactly as they are.
-// Assignment is serialised in-process: two concurrent orders must not
-// read the same max and mint the same number (a duplicate id would
-// silently overwrite the other order via the store upsert).
+// fb126: continuous voucher numbers (Pyae 2026-12-11 — the old
+// BM-YYYYMMDD-NNNN per-day format from fix-batch-89 was too long).
+// One shared helper for checkout + admin orders: BM-4000, BM-4001,
+// ... from the persistent atomic counter in lib/store.js
+// (store.nextOrderSeq, settings key 'order_number_counter', first
+// issued number exactly 4000). The counter only ever moves forward,
+// so cancelled or owner-deleted orders keep their number consumed —
+// numbers are never reused. Past 9999 it simply grows to BM-10000.
+// Existing orders keep their old BM-YYYYMMDD-NNNN numbers untouched;
+// order lists sort by created_at and search matches the id as a plain
+// substring, so both formats coexist safely.
+// Assignment is also serialised in-process (belt and braces with the
+// atomic counter): a duplicate id would silently overwrite the other
+// order via the store upsert.
 let voucherSeqLock = Promise.resolve();
-async function nextVoucherNumber(ymd) {
+async function nextVoucherNumber() {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   const previous = voucherSeqLock;
   voucherSeqLock = previous.then(() => gate);
   await previous;
   try {
-    const prefix = `BM-${ymd}-`;
     for (;;) {
-      const orders = await store.listOrders();
-      let max = 0;
-      for (const o of orders || []) {
-        if (typeof o.id === 'string' && o.id.startsWith(prefix)) {
-          const n = parseInt(o.id.slice(prefix.length), 10);
-          if (Number.isFinite(n) && n > max) max = n;
-        }
-      }
-      // fix-batch-90: voucher numbers of deleted orders must never be
-      // reused — deleted orders are gone from the list above, so count
-      // the recorded ids (see DELETE /api/manage/orders/:id) as used too.
+      const candidate = `BM-${await store.nextOrderSeq()}`;
+      if (await store.getOrder(candidate)) continue;
+      // fix-batch-90: a deleted order's number must never be reused.
+      // The counter already guarantees this; the recorded-ids check
+      // also covers a number deleted before the counter reached it.
       const gone = (await store.getSetting('deleted_voucher_numbers')) || [];
-      for (const id of Array.isArray(gone) ? gone : []) {
-        if (typeof id === 'string' && id.startsWith(prefix)) {
-          const n = parseInt(id.slice(prefix.length), 10);
-          if (Number.isFinite(n) && n > max) max = n;
-        }
-      }
-      const candidate = prefix + String(max + 1).padStart(4, '0');
-      if (!(await store.getOrder(candidate))) return candidate;
-      // Taken since we listed (another instance): recompute from fresh data.
+      if (Array.isArray(gone) && gone.includes(candidate)) continue;
+      return candidate;
     }
   } finally {
     release();
@@ -2813,10 +2803,9 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     // on delivery (or picks up in store).
     const total = Math.max(0, subtotal - discount - vipDiscount - promoDiscount - revlonDiscount - megaDiscount - checkinDiscount);
 
-    // Order id: BM-YYYYMMDD-NNNN (fix-batch-89: sequential per-day).
+    // Order id: BM-4000, BM-4001, ... (fb126: continuous counter).
     const now = new Date();
-    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-    const orderId = await nextVoucherNumber(ymd);
+    const orderId = await nextVoucherNumber();
 
     // Payment screenshot (transfer only): stored in the database, never
     // echoed back. Disk storage used to lose every screenshot on redeploy
@@ -3029,8 +3018,7 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
     // courier on delivery (or picks up in store).
     const total = resolved.subtotal - vip.discount - tier.discount - revlon.discount - mega.discount;
     const now = new Date();
-    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-    const orderId = await nextVoucherNumber(ymd);
+    const orderId = await nextVoucherNumber();
     const order = {
       id: orderId,
       items: resolved.orderItems,
