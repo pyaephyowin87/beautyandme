@@ -1276,6 +1276,156 @@ app.post('/api/pos-sync/products/create', posSyncAuth, async (req, res, next) =>
   } catch (err) { return next(err); }
 });
 
+// POS phase 3: website orders → POS. The POS polls for orders still
+// awaiting handling (status 'pending' — the website's initial state;
+// 'confirmed' already exists in ORDER_STATUSES, so a POS confirm simply
+// moves the order out of this list, no new field needed) and pushes
+// status changes back as staff work the order in the POS. Pulling is
+// read-only: nothing is marked here, the POS dedupes by order_no, so a
+// repeated pull is harmless. Admin-created orders (Messenger / phone /
+// walk-in, entered in Manage) are NOT sent — staff already handle
+// those by hand and cut the POS voucher themselves; sending them would
+// double-enter the sale. Charged amounts are reported exactly as
+// placed: line unit_price is the regular price with the sale
+// allocation in the line discount (qty × unit_price − discount =
+// line_total, lines sum to subtotal), and discount_total is every
+// order-level discount (coupon / VIP / promo tiers / check-in), so
+// subtotal − discount_total = total. Delivery fee stays separate —
+// never part of total (customer pays the courier).
+app.get('/api/pos-sync/orders', posSyncAuth, async (req, res, next) => {
+  try {
+    const sinceRaw = req.query && req.query.since;
+    const sinceMs = sinceRaw ? Date.parse(String(sinceRaw)) : NaN;
+    const [allOrders, products] = await Promise.all([store.listOrders(), store.listProducts()]);
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const pending = (allOrders || [])
+      .filter((o) => o && o.status === 'pending' && !o.created_by_admin)
+      .filter((o) => Number.isNaN(sinceMs) || Date.parse(o.created_at || '') > sinceMs)
+      .sort((a, b) => Date.parse(a.created_at || '') - Date.parse(b.created_at || ''))
+      .slice(0, 100);
+    const orders = pending.map((o) => {
+      const items = (o.items || []).map((oi) => {
+        const product = byId.get(oi.product_id);
+        let sku = null;
+        if (product) {
+          if (Array.isArray(product.options) && product.options.length) {
+            const opt = product.options.find((x) => normName(x.label) === normName(oi.option_label || ''));
+            sku = opt && opt.sku ? String(opt.sku) : null;
+          } else if (product.sku) sku = String(product.sku);
+        }
+        const qty = Number(oi.qty) || 0;
+        const unitPrice = Number(oi.full_unit_price != null ? oi.full_unit_price : oi.unit_price) || 0;
+        const lineTotal = oi.line_total != null ? Number(oi.line_total) : qty * (Number(oi.unit_price) || 0);
+        return {
+          sku,
+          name: oi.product_name || (product ? product.name : null),
+          option: oi.option_label || null,
+          qty,
+          unit_price: unitPrice,
+          discount: Math.max(0, qty * unitPrice - lineTotal),
+        };
+      });
+      const discountTotal = ['discount', 'vip_discount', 'promo_discount', 'revlon_discount', 'mega_sale_discount', 'checkin_discount']
+        .reduce((sum, k) => sum + (Number(o[k]) || 0), 0);
+      const pay = o.payment || {};
+      return {
+        order_no: o.id,
+        created_at: o.created_at || null,
+        status: o.status,
+        customer: {
+          name: (o.customer && o.customer.name) || null,
+          phone: (o.customer && o.customer.phone) || null,
+          address: (o.customer && o.customer.address) || null,
+        },
+        items,
+        subtotal: Number(o.subtotal) || 0,
+        discount_total: discountTotal,
+        total: Number(o.total) || 0,
+        delivery_fee: Number(o.delivery_fee != null ? o.delivery_fee : (o.delivery && o.delivery.fee)) || 0,
+        payment_method: pay.account ? String(pay.account) : (pay.method || null),
+        payment_screenshot_url: o.screenshot_path
+          ? `${req.protocol}://${req.get('host')}/api/pos-sync/orders/${encodeURIComponent(o.id)}/screenshot`
+          : null,
+        note: o.note || null,
+      };
+    });
+    console.log(`[pos-sync] orders: ${orders.length} pending returned`);
+    return res.json({ ok: true, orders });
+  } catch (err) { return next(err); }
+});
+
+// Payment screenshot for a pulled order (same secret auth — the
+// customer screenshot endpoint needs a customer login, which the POS
+// does not have). The POS fetches this server-side with the secret.
+app.get('/api/pos-sync/orders/:order_no/screenshot', posSyncAuth, async (req, res, next) => {
+  try {
+    const order = await store.getOrder(req.params.order_no);
+    if (!order) return res.status(404).json({ ok: false, error: 'order_not_found' });
+    if (!order.screenshot_path) return res.status(404).json({ ok: false, error: 'screenshot_not_found' });
+    const shot = await store.getScreenshot(order.id);
+    if (shot) {
+      const m = String(shot).match(/^data:(image\/[a-z]+);base64,(.+)$/);
+      if (m) {
+        res.setHeader('Content-Type', m[1]);
+        return res.send(Buffer.from(m[2], 'base64'));
+      }
+    }
+    const file = path.join(store.uploadsDir, `${order.id}.jpg`);
+    if (fs.existsSync(file)) {
+      res.setHeader('Content-Type', 'image/jpeg');
+      return res.sendFile(file);
+    }
+    return res.status(404).json({ ok: false, error: 'screenshot_not_found' });
+  } catch (err) { return next(err); }
+});
+
+// POS pushes an order status back (staff confirmed / shipped /
+// delivered / cancelled in the POS). Statuses map 1:1 onto the
+// website vocabulary. Same side effects as the Manage status PATCH:
+// cancelling before delivery returns website stock, un-cancelling
+// re-takes it (refused when short), and the customer is notified on a
+// real change. Repeating the current status is a no-op ok, so POS
+// retries are safe.
+app.post('/api/pos-sync/orders/status', posSyncAuth, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const orderNo = body.order_no == null ? '' : String(body.order_no).trim();
+    const status = body.status;
+    if (!['confirmed', 'delivering', 'delivered', 'cancelled'].includes(status)) {
+      return res.status(400).json({ ok: false, error: 'invalid_status' });
+    }
+    const order = orderNo ? await store.getOrder(orderNo) : null;
+    if (!order) return res.status(404).json({ ok: false, error: 'order_not_found' });
+    const oldStatus = order.status;
+    if (status === oldStatus) {
+      return res.json({ ok: true, order_no: order.id, status: order.status, changed: false });
+    }
+    const PRE_DELIVERY = ['pending', 'confirmed', 'delivering'];
+    if (order.stock_adjusted && !order.stock_returned && status === 'cancelled' && PRE_DELIVERY.includes(oldStatus)) {
+      const products = await store.listProducts();
+      const byId = new Map(products.map((p) => [p.id, p]));
+      applyStockChange(byId, order.items || [], +1);
+      for (const p of new Set((order.items || []).map((oi) => byId.get(oi.product_id)).filter(Boolean))) await store.saveProduct(p);
+      order.stock_returned = true;
+    } else if (order.stock_adjusted && order.stock_returned && oldStatus === 'cancelled' && status !== 'cancelled') {
+      const products = await store.listProducts();
+      const byId = new Map(products.map((p) => [p.id, p]));
+      const short = stockSufficient(byId, order.items || []);
+      if (short) return res.status(400).json({ ok: false, error: 'insufficient_stock', product_id: short });
+      applyStockChange(byId, order.items || [], -1);
+      for (const p of new Set((order.items || []).map((oi) => byId.get(oi.product_id)).filter(Boolean))) await store.saveProduct(p);
+      order.stock_returned = false;
+    }
+    order.status = status;
+    order.updated_at = new Date().toISOString();
+    await store.saveOrder(order);
+    await logActivity(req, 'pos_sync_order_status', 'order', order.id, `status: ${oldStatus} → ${status} (from POS)`);
+    notifyCustomerOfStatus(order, status).catch((e) => console.error('[notif] customer status notify failed', e && e.message));
+    console.log(`[pos-sync] order ${order.id}: ${oldStatus} → ${status}`);
+    return res.json({ ok: true, order_no: order.id, status: order.status, changed: true });
+  } catch (err) { return next(err); }
+});
+
 app.get('/api/products', async (req, res, next) => {
   try {
     const { q = '', brand = '', section = '', type = '' } = req.query;
