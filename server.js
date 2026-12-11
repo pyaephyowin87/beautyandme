@@ -1080,6 +1080,202 @@ app.get('/api/pos-sync/status', posSyncAuth, async (req, res, next) => {
   } catch (err) { return next(err); }
 });
 
+
+// POS new-item auto-create: a product added in the POS appears on the
+// website PAUSED (selling toggle OFF, sold out) so staff check the
+// photo/description in Manage and un-pause it themselves — a new POS
+// item never goes on sale by itself. One option = a plain product
+// (top-level sku); several options = variations. If any option SKU
+// already exists here, nothing curated is overwritten: only EMPTY
+// fields are filled (photo / description / brand / category) and
+// option SKUs that are new to that product are added as variations.
+// Existing prices are never touched — the per-SKU sync above owns
+// price / in_stock / paused. Validation runs before any write, so a
+// bad payload never creates a partial product.
+app.post('/api/pos-sync/products/create', posSyncAuth, async (req, res, next) => {
+  try {
+    const errors = [];
+    const fail = (error, sku) => {
+      errors.push(sku ? { sku, error } : { error });
+      console.log(`[pos-sync] create: 0 created, 0 updated, 0 skipped, ${errors.length} errors`);
+      return res.json({ ok: true, created: 0, updated: 0, skipped: 0, errors });
+    };
+    const src = req.body && req.body.product;
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return fail('missing_product');
+    const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const name = clean(src.name, 300);
+    if (!name) return fail('missing_name');
+    const brand = clean(src.brand, 120);
+    const category = clean(src.category, 120);
+    const description = clean(src.description, 5000);
+    if (!Array.isArray(src.options) || !src.options.length) return fail('missing_options');
+    if (src.options.length > 100) return fail('too_many_options');
+    const options = [];
+    const seenSkus = new Set();
+    for (const o of src.options) {
+      const sku = clean(o && o.sku, 64);
+      if (!sku) return fail('missing_sku');
+      if (seenSkus.has(sku)) return fail('duplicate_sku', sku);
+      seenSkus.add(sku);
+      if (!o || typeof o.price !== 'number' || !Number.isFinite(o.price) || o.price < 0) {
+        return fail('invalid_price', sku);
+      }
+      options.push({ label: clean(o.name, 200), sku, price: o.price });
+    }
+    // Photo (optional): raw base64 or a data URL, same formats and size
+    // cap as the Manage photo upload. The stored mime comes from the
+    // magic bytes, never from the payload's claim.
+    let imageBuf = null;
+    let imageMime = null;
+    if (src.photo_base64 != null && src.photo_base64 !== '') {
+      if (typeof src.photo_base64 !== 'string') return fail('invalid_photo');
+      let b64 = src.photo_base64.trim();
+      const m = b64.match(/^data:image\/(jpeg|png|webp);base64,(.+)$/);
+      if (m) b64 = m[2];
+      else if (b64.startsWith('data:')) return fail('invalid_photo');
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64.replace(/\s/g, ''))) return fail('invalid_photo');
+      imageBuf = Buffer.from(b64, 'base64');
+      if (!imageBuf.length) return fail('invalid_photo');
+      if (imageBuf.length > 1500 * 1024) return fail('image_too_large');
+      if (imageBuf[0] === 0xff && imageBuf[1] === 0xd8) imageMime = 'image/jpeg';
+      else if (imageBuf[0] === 0x89 && imageBuf[1] === 0x50) imageMime = 'image/png';
+      else if (imageBuf.toString('ascii', 0, 4) === 'RIFF' && imageBuf.toString('ascii', 8, 12) === 'WEBP') imageMime = 'image/webp';
+      else return fail('invalid_photo');
+    }
+
+    const products = await store.listProducts();
+    const bySku = new Map();
+    for (const p of products) {
+      if (p.deleted) continue; // a deleted product's SKU is free again
+      if (p.sku) bySku.set(String(p.sku).trim(), p);
+      for (const o of (p.options || [])) {
+        if (o && o.sku) bySku.set(String(o.sku).trim(), p);
+      }
+    }
+    const matched = [...new Set(options.map((o) => bySku.get(o.sku)).filter(Boolean))];
+    if (matched.length > 1) return fail('sku_matches_multiple_products');
+
+    if (matched.length === 1) {
+      // Already on the website: fill only what is empty, add only the
+      // option SKUs this product does not have yet.
+      const p = matched[0];
+      let changed = false;
+      if (!p.image_url && imageBuf) {
+        await store.saveImage(p.id, imageBuf, imageMime);
+        p.image_url = versionedImageUrl(p.id);
+        changed = true;
+      }
+      if (!String(p.note || '').trim() && description) { p.note = description; changed = true; }
+      if (!String(p.brand || '').trim() && brand) { p.brand = brand; changed = true; }
+      if (!String(p.category || '').trim() && category) { p.category = category; changed = true; }
+      const newOptions = options.filter((o) => !bySku.has(o.sku));
+      const addedSkus = [];
+      if (newOptions.length) {
+        const usedLabels = new Set();
+        const uniqueLabel = (label, sku) => {
+          let out = label || sku;
+          if (usedLabels.has(normName(out))) out = `${out} (${sku})`;
+          usedLabels.add(normName(out));
+          return out;
+        };
+        if (Array.isArray(p.options) && p.options.length) {
+          for (const o of p.options) usedLabels.add(normName(o.label));
+        } else {
+          // Plain product gaining its first variation: the original
+          // line becomes an option so it stays buyable exactly as
+          // before (same price/stock/SKU), then the new ones join it.
+          const orig = options.find((o) => o.sku === String(p.sku || '').trim());
+          p.options = [{
+            label: uniqueLabel(orig && orig.label, p.sku),
+            price: p.price,
+            sale_price: p.sale_price ?? null,
+            stock: p.stock ?? null,
+            in_stock: Boolean(p.in_stock),
+            sku: p.sku || null,
+            sale_limit_qty: p.sale_limit_qty ?? null,
+          }];
+          p.sku = null;
+          p.sale_price = null;
+          p.sale_limit_qty = null;
+          p.stock = null;
+        }
+        for (const o of newOptions) {
+          p.options.push({
+            label: uniqueLabel(o.label, o.sku),
+            price: o.price,
+            sale_price: null,
+            stock: null,
+            in_stock: false, // per-SKU sync sets the real status
+            sku: o.sku,
+            sale_limit_qty: null,
+          });
+          addedSkus.push(o.sku);
+        }
+        p.price = Math.min(...p.options.map((o) => o.price));
+        p.in_stock = !p.paused && p.options.some((o) => o.in_stock);
+        changed = true;
+      }
+      if (changed) {
+        await store.saveProduct(p);
+        await logActivity(req, 'pos_sync_product_update', 'product', p.id,
+          `${p.name}${addedSkus.length ? ` — added option SKU ${addedSkus.join(', ')}` : ' — filled empty fields'}`);
+      }
+      console.log(`[pos-sync] create: 0 created, ${changed ? 1 : 0} updated, ${changed ? 0 : 1} skipped, 0 errors`);
+      return res.json({
+        ok: true,
+        created: 0,
+        updated: changed ? 1 : 0,
+        skipped: changed ? 0 : 1,
+        errors,
+        product_id: p.id,
+        added_skus: addedSkus,
+      });
+    }
+
+    // Brand-new product: paused + sold out until staff un-pause it.
+    let slug = slugify(name);
+    let id = slug;
+    let n = 2;
+    while (products.some((p) => p.id === id)) { id = `${slug}-${n}`; n++; }
+    const single = options.length === 1;
+    const product = {
+      id,
+      slug,
+      name,
+      brand,
+      category,
+      price: single ? options[0].price : Math.min(...options.map((o) => o.price)),
+      sale_price: null,
+      sale_limit_qty: null,
+      stock: null,
+      in_stock: false,
+      paused: true,
+      image_url: imageBuf ? versionedImageUrl(id) : null,
+      wc_id: null,
+      is_new: false,
+      best_seller: false,
+      sale_featured: false,
+      options: single ? null : options.map((o) => ({
+        label: o.label || o.sku,
+        price: o.price,
+        sale_price: null,
+        stock: null,
+        in_stock: false,
+        sku: o.sku,
+        sale_limit_qty: null,
+      })),
+      sku: single ? options[0].sku : null,
+      note: description,
+    };
+    await store.saveProduct(product);
+    if (imageBuf) await store.saveImage(product.id, imageBuf, imageMime);
+    await logActivity(req, 'pos_sync_product_create', 'product', product.id,
+      `${product.name} — ${product.price} Ks (paused, from POS)`);
+    console.log('[pos-sync] create: 1 created, 0 updated, 0 skipped, 0 errors');
+    return res.json({ ok: true, created: 1, updated: 0, skipped: 0, errors, product_id: product.id, paused: true });
+  } catch (err) { return next(err); }
+});
+
 app.get('/api/products', async (req, res, next) => {
   try {
     const { q = '', brand = '', section = '', type = '' } = req.query;
