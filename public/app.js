@@ -5271,8 +5271,14 @@ async function openAddProduct() {
       '<input type="number" min="1" step="1" data-aplmit placeholder="' + esc(t('sale_limit_qty')) + '" style="width:64px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       '<input type="number" min="0" step="1" data-apstock placeholder="—" style="width:64px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
       '<input type="text" data-apsku placeholder="SKU" style="width:110px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px">' +
+      // fb119: each new option gets its own 📷 scan button, like #apSku.
+      (window.Html5Qrcode ? '<button type="button" data-apscansku title="' + esc(t('scan_title')) + '" style="border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:8px 10px;font-size:14px;flex:none">📷</button>' : '') +
       '<button type="button" data-aprm style="border:0;background:none;color:var(--muted);font-size:16px;padding:0 4px">✕</button>';
     row.querySelector('[data-aprm]').addEventListener('click', () => { row.remove(); syncApSaleField(); });
+    // fb119: scan fills THIS row's SKU input (rows are added/removed
+    // dynamically, so the handler is attached per row at creation).
+    const apScan = row.querySelector('[data-apscansku]');
+    if (apScan) apScan.addEventListener('click', () => openBarcodeScanner((code) => { const inp = row.querySelector('[data-apsku]'); if (inp) { inp.value = code; inp.scrollIntoView({ block: 'nearest' }); } }));
     $('#apOptions').appendChild(row);
     syncApSaleField();
   };
@@ -5513,7 +5519,10 @@ function paintMgCatalog() {
         '<input class="mg-opt-limit" type="number" min="1" step="1" value="' + (o.sale_limit_qty != null ? o.sale_limit_qty : '') + '" placeholder="—" title="' + esc(t('sale_limit_qty')) + '" data-optlimit="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
         (o.sale_limit_qty != null ? '<span style="font-size:11px;color:var(--muted)">' + esc(t('sale_sold_of').replace('{s}', String(o.sale_sold || 0)).replace('{l}', String(o.sale_limit_qty))) + '</span>' : '') +
         '<input class="mg-opt-stock" type="number" min="0" step="1" value="' + (o.stock != null ? o.stock : '') + '" placeholder="—" title="' + esc(t('stock_qty')) + ' — 0 = ' + esc(t('out_stock')) + '" data-optstock="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
-        '<input class="mg-opt-sku" type="text" value="' + esc(o.sku || '') + '" placeholder="SKU" data-optsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '"></div>').join('') + '</div>' : '') +
+        '<input class="mg-opt-sku" type="text" value="' + esc(o.sku || '') + '" placeholder="SKU" data-optsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
+        // fb119: each option SKU gets its own 📷 scan button, like the
+        // main SKU above — same style, same Html5Qrcode condition.
+        (window.Html5Qrcode ? '<button type="button" data-scanoptsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" title="' + esc(t('scan_title')) + '" style="border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:6px 8px;font-size:14px;flex:none">📷</button>' : '') + '</div>').join('') + '</div>' : '') +
       '</div></div></td>' +
       '<td data-label="' + esc(t('price')) + '">' + (Array.isArray(p.options) && p.options.length
         ? fmt(p.price)
@@ -5736,6 +5745,18 @@ function paintMgCatalog() {
   $$('[data-scansku]', wrap).forEach((b) => {
     b.addEventListener('click', () => openBarcodeScanner((code) => {
       const inp = wrap.querySelector('[data-sku="' + b.dataset.scansku + '"]');
+      if (!inp) return;
+      inp.value = code;
+      inp.dispatchEvent(new Event('change'));
+    }));
+  });
+  // fb119: per-option SKU scan buttons — fill THAT option's SKU input
+  // (the input in the same .mg-opt-row) and fire change, so the existing
+  // data-optsku handler PATCHes option_skus, duplicate_sku toast included.
+  $$('[data-scanoptsku]', wrap).forEach((b) => {
+    b.addEventListener('click', () => openBarcodeScanner((code) => {
+      const row = b.closest('.mg-opt-row');
+      const inp = row ? row.querySelector('[data-optsku]') : null;
       if (!inp) return;
       inp.value = code;
       inp.dispatchEvent(new Event('change'));
