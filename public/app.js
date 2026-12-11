@@ -5491,9 +5491,12 @@ function paintMgCatalog() {
   // phone layout (styles.css mobile grid: Price+Stock, Sale Price+Sale
   // Limit, 3 toggles in one row). DOM/desktop column order is unchanged;
   // other Manage tables (Devices) keep the plain stacked rows.
+  // fb121: option-product rows carry mg-row-opts so phones can hide the
+  // product-level summary rows (cheapest price / stock total / "—" sale
+  // and limit) that duplicate the option rows in the header cell.
   wrap.innerHTML = '<table class="mg-table mg-cat-table"><thead><tr><th>' + esc(t('products')) + '</th><th>' + esc(t('price')) + '</th><th>' + esc(t('sale_price')) + '</th><th>' + esc(t('sale_limit_qty')) + '</th><th>' + esc(t('stock_qty')) + '</th><th>' + esc(t('selling')) + '</th><th>' + esc(t('sale_featured')) + '</th><th>' + esc(t('best_seller')) + '</th></tr></thead><tbody>' +
     mgCatalog.items.map((p) =>
-      '<tr><td class="mg-c-head"><div style="display:flex;gap:8px;align-items:flex-start">' +
+      '<tr' + (Array.isArray(p.options) && p.options.length ? ' class="mg-row-opts"' : '') + '><td class="mg-c-head"><div style="display:flex;gap:8px;align-items:flex-start">' +
       '<div data-photo="' + esc(String(p.id)) + '" title="' + esc(p.image_url ? t('change_photo') : t('add_photo')) + '" style="flex:none;cursor:pointer">' +
       (p.image_url
         ? '<img src="' + esc(p.image_url) + '" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block">'
