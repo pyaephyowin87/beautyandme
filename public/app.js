@@ -1412,6 +1412,11 @@ function applyI18n() {
 
 /* ---------------- views / nav ---------------- */
 function showView(name) {
+  // fb122: Manage gets a wider desktop container (~1280px, styles.css
+  // body.mg-wide) so the catalog table is not squeezed into the shop's
+  // 1024px column on wide monitors. Customer views keep 1024px; phones
+  // are unaffected (the widening is inside a min-width:641px query).
+  document.body.classList.toggle('mg-wide', name === 'manage');
   ['home', 'orders', 'checkout', 'manage', 'wishlist', 'account'].forEach((v) => {
     const el = $('#view-' + v);
     if (el) el.hidden = v !== name;
@@ -5047,7 +5052,7 @@ async function renderManageCatalog(body) {
     '<button type="button" class="chip" data-mgfilter="out">' + esc(t('filter_out_stock')) + ' <span data-mgcount="out_of_stock"></span></button>' +
     '<button type="button" class="chip" data-mgfilter="sale">' + esc(t('filter_sale')) + ' <span data-mgcount="sale"></span></button>' +
     '<button type="button" class="chip" data-mgfilter="paused">' + esc(t('filter_paused')) + ' <span data-mgcount="paused"></span></button>' +
-    '</div><div id="mgTableWrap" class="table-wrap" style="margin-top:12px"></div>' +
+    '</div><div id="mgTableWrap" class="table-wrap mg-cat-wrap" style="margin-top:12px"></div>' +
     '<div class="center" style="margin-top:12px"><button class="btn btn-outline" type="button" id="mgMoreBtn">' + esc(t('more')) + '</button></div>' +
     '<input id="mgPhotoInput" type="file" accept="image/*" hidden></div>';
   mgCatalog = { q: '', filter: 'all', brands: [], offset: 0, items: [] };
@@ -5487,6 +5492,10 @@ function paintMgCatalog() {
   // fix-batch-82: the product delete button is owner-only, like user delete.
   const isOwner = state.user && (state.user.is_owner || state.user.phone === '095117366');
   if (!mgCatalog.items.length) { wrap.innerHTML = '<div class="empty">' + esc(t('empty')) + '</div>'; return; }
+  // fb122: sticky desktop table header sits below the sticky site
+  // header — measure it instead of hard-coding a height that drifts.
+  const appHdr = document.querySelector('.app-header');
+  wrap.style.setProperty('--mg-sticky-top', (appHdr ? appHdr.offsetHeight : 0) + 'px');
   // fb120: mg-cat-table + mg-c-* cell classes scope the compact grouped
   // phone layout (styles.css mobile grid: Price+Stock, Sale Price+Sale
   // Limit, 3 toggles in one row). DOM/desktop column order is unchanged;
@@ -5509,7 +5518,7 @@ function paintMgCatalog() {
       (isOwner ? ' <button type="button" data-mgproddel="' + esc(String(p.id)) + '" title="' + esc(t('product_delete')) + '" style="border:0;background:none;color:#C62828;font-size:12px;padding:0 2px;cursor:pointer">🗑️ ' + esc(t('product_delete')) + '</button>' : '') +
       (p.image_url ? ' <button type="button" data-rmphoto="' + esc(String(p.id)) + '" title="' + esc(t('remove_photo')) + '" style="border:0;background:none;color:var(--muted);font-size:13px;padding:0 2px">✕</button>' : '') +
       (Array.isArray(p.options) && p.options.length ? '' :
-        '<div style="display:flex;gap:6px;align-items:center;margin-top:4px">' +
+        '<div class="mg-sku-row" style="display:flex;gap:6px;align-items:center;margin-top:4px">' +
         '<input type="text" value="' + esc(p.sku || '') + '" placeholder="SKU / Barcode" data-sku="' + esc(String(p.id)) + '" style="flex:1;min-width:0;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;font-size:12px">' +
         (window.Html5Qrcode ? '<button type="button" data-scansku="' + esc(String(p.id)) + '" title="' + esc(t('scan_title')) + '" style="border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:6px 8px;font-size:14px;flex:none">📷</button>' : '') +
         '</div>') +
@@ -5522,7 +5531,7 @@ function paintMgCatalog() {
         // the sold count beside it when a limit is set.
         '<div class="mg-opt-row"><span class="mg-opt-label">' + esc(o.label) + '</span>' +
         '<input class="mg-opt-price" type="number" min="1" step="500" value="' + o.price + '" data-optprice="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
-        '<input class="mg-opt-sale" type="number" min="0" step="500" value="' + (o.sale_price != null ? o.sale_price : (oi === optionSalePrefillIdx(p) ? p.sale_price : '')) + '" placeholder="' + fmt(o.price) + '" title="' + esc(t('sale_price')) + '" data-optsale="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
+        '<input class="mg-opt-sale" type="number" min="0" step="500" value="' + (o.sale_price != null ? o.sale_price : (oi === optionSalePrefillIdx(p) ? p.sale_price : '')) + '" placeholder="—" title="' + esc(t('sale_price')) + '" data-optsale="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
         '<input class="mg-opt-limit" type="number" min="1" step="1" value="' + (o.sale_limit_qty != null ? o.sale_limit_qty : '') + '" placeholder="—" title="' + esc(t('sale_limit_qty')) + '" data-optlimit="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
         (o.sale_limit_qty != null ? '<span style="font-size:11px;color:var(--muted)">' + esc(t('sale_sold_of').replace('{s}', String(o.sale_sold || 0)).replace('{l}', String(o.sale_limit_qty))) + '</span>' : '') +
         '<input class="mg-opt-stock" type="number" min="0" step="1" value="' + (o.stock != null ? o.stock : '') + '" placeholder="—" title="' + esc(t('stock_qty')) + ' — 0 = ' + esc(t('out_stock')) + '" data-optstock="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '">' +
@@ -5531,22 +5540,25 @@ function paintMgCatalog() {
         // main SKU above — same style, same Html5Qrcode condition.
         (window.Html5Qrcode ? '<button type="button" data-scanoptsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" title="' + esc(t('scan_title')) + '" style="border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:6px 8px;font-size:14px;flex:none">📷</button>' : '') + '</div>').join('') + '</div>' : '') +
       '</div></div></td>' +
+      // fb122: variation rows leave the product-level price/sale/limit
+      // cells blank on desktop too (stock total below stays) — the
+      // cheapest-price text and dashes only duplicated the option rows.
       '<td class="mg-c-price" data-label="' + esc(t('price')) + '">' + (Array.isArray(p.options) && p.options.length
-        ? fmt(p.price)
+        ? ''
         : '<input type="number" min="1" step="500" value="' + p.price + '" data-price="' + esc(String(p.id)) + '" style="width:92px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">') + '</td>' +
       '<td class="mg-c-sale" data-label="' + esc(t('sale_price')) + '">' + (Array.isArray(p.options) && p.options.length
         // fb111: option products keep their sale per option (the boxes
         // under the name) — a product-level value here would set a price
         // nothing charges.
-        ? '<span style="color:var(--muted)">—</span>'
-        : '<input type="number" min="0" step="500" value="' + (p.sale_price != null ? p.sale_price : '') + '" placeholder="' + fmt(p.price) + '" data-sale="' + esc(String(p.id)) + '">') + '</td>' +
+        ? ''
+        : '<input type="number" min="0" step="500" value="' + (p.sale_price != null ? p.sale_price : '') + '" placeholder="—" data-sale="' + esc(String(p.id)) + '">') + '</td>' +
       // fb117: sale limit qty — one cap per product. Blank = no limit.
       // The sold count comes from the server (sale_sold on the manage
       // list). fb118: option products keep their limits per option (the
       // boxes under the name) — a product-level value here would set a
-      // cap nothing charges, so the cell shows "—" like sale_price.
+      // cap nothing charges, so the cell stays blank like sale_price.
       '<td class="mg-c-limit" data-label="' + esc(t('sale_limit_qty')) + '">' + (Array.isArray(p.options) && p.options.length
-        ? '<span style="color:var(--muted)">—</span>'
+        ? ''
         : '<input type="number" min="1" step="1" value="' + (p.sale_limit_qty != null ? p.sale_limit_qty : '') + '" placeholder="—" data-limit="' + esc(String(p.id)) + '" style="width:64px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">' +
           (p.sale_limit_qty != null ? '<div style="font-size:11px;color:var(--muted);margin-top:2px">' + esc(t('sale_sold_of').replace('{s}', String(p.sale_sold || 0)).replace('{l}', String(p.sale_limit_qty))) + '</div>' : '')) + '</td>' +
       '<td class="mg-c-stock" data-label="' + esc(t('stock_qty')) + '">' + (Array.isArray(p.options) && p.options.length

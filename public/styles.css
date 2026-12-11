@@ -416,6 +416,45 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .mg-table th{font-size:12px;text-transform:uppercase;color:var(--muted)}
 .mg-table input[type=number],.mg-table input[type=text]{width:92px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px}
 .mg-table .mini{padding:5px 10px;font-size:13px}
+/* fb122: desktop Manage catalog cleanup (preview-approved). Everything
+   here is min-width:641px so the approved phone card (fb120/fb121) is
+   untouched, and customer pages keep the 1024px column — only Manage
+   widens, via body.mg-wide toggled in showView(). Header/search/footer
+   widen with the content so edges stay aligned. */
+@media (min-width:641px){
+  body.mg-wide main,body.mg-wide .header-row,body.mg-wide .search-row,
+  body.mg-wide .app-footer{max-width:1280px}
+  .mg-cat-table th{white-space:nowrap}
+  .mg-cat-table th:nth-child(n+2):nth-child(-n+5){text-align:right}
+  .mg-cat-table th:nth-child(n+6){text-align:center}
+  .mg-cat-table td{padding:10px 6px}
+  .mg-cat-table .mg-c-price,.mg-cat-table .mg-c-sale,
+  .mg-cat-table .mg-c-limit,.mg-cat-table .mg-c-stock{text-align:right}
+  .mg-cat-table .mg-c-selling,.mg-cat-table .mg-c-salefeatured,
+  .mg-cat-table .mg-c-bestseller{text-align:center}
+  .mg-cat-table .mg-c-price input,.mg-cat-table .mg-c-sale input{width:92px}
+  .mg-cat-table .mg-c-limit input{width:64px}
+  .mg-cat-table .mg-c-stock input{width:76px}
+  .mg-cat-table input[type=number]{text-align:right}
+  .mg-cat-table tbody tr:nth-child(even){background:#FCF6FD}
+  .mg-cat-table tbody tr:hover{background:#F8EBF6}
+  /* SKU box capped so the scan button sits beside it, not far right;
+     !important beats the inline flex:1 (phone keeps full width). */
+  .mg-cat-table .mg-sku-row input{flex:0 1 200px !important}
+}
+/* fb122: sticky one-line catalog header. Needs overflow:visible on the
+   wrap (an overflow-x:auto ancestor breaks page-level sticky), so it
+   only applies where the table comfortably fits; narrower desktop
+   widths keep the horizontally scrolling table. --mg-sticky-top is
+   measured from the sticky site header in paintMgCatalog(). */
+@media (min-width:900px){
+  /* doubled class beats the later .table-wrap{overflow-x:auto} */
+  .table-wrap.mg-cat-wrap{overflow:visible}
+  /* separate (not collapse) so sticky th positions correctly in Chrome */
+  .mg-cat-table{border-collapse:separate;border-spacing:0}
+  .mg-cat-table thead th{position:sticky;top:var(--mg-sticky-top,118px);
+    background:#fff;z-index:5;box-shadow:inset 0 -1px 0 var(--line)}
+}
 /* Mobile: the catalog table is too cramped at phone width, so each
    product becomes a card — name/photo on top, then the fields grouped
    (fb120 grid below). Other Manage tables stack one row per field with
