@@ -416,10 +416,10 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .mg-table th{font-size:12px;text-transform:uppercase;color:var(--muted)}
 .mg-table input[type=number],.mg-table input[type=text]{width:92px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px}
 .mg-table .mini{padding:5px 10px;font-size:13px}
-/* Mobile: the 6-column catalog table is too cramped at phone width, so each
-   product becomes a stacked card — name/photo on top, then one full-width
-   row per field with its column heading as a small label. Desktop is
-   unchanged. */
+/* Mobile: the catalog table is too cramped at phone width, so each
+   product becomes a card — name/photo on top, then the fields grouped
+   (fb120 grid below). Other Manage tables stack one row per field with
+   the column heading as a small label. Desktop is unchanged. */
 @media (max-width:640px){
   .mg-table,.mg-table tbody,.mg-table tr,.mg-table td{display:block;width:100%;box-sizing:border-box}
   .mg-table thead{display:none}
@@ -428,6 +428,28 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
   .mg-table td::before{content:attr(data-label);display:block;font-size:12px;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
   .mg-table td:first-child::before{display:none}
   .mg-table input[type=number],.mg-table input[type=text]{width:140px}
+  /* fb120: compact grouped catalog card on phones (preview-approved,
+     Pyae's arrangement). The catalog row becomes a 6-column grid:
+     header full width, then Price+Stock, Sale Price (wider)+Sale Limit,
+     then the three toggles in one row — 7 stacked rows become 3.
+     DOM/desktop column order is unchanged; Stock only moves visually
+     via grid placement. Scoped to .mg-cat-table so other Manage tables
+     (Devices) keep the plain stack. */
+  .mg-cat-table tr{display:grid;grid-template-columns:repeat(6,1fr);column-gap:12px}
+  .mg-cat-table td{width:auto;min-width:0}
+  .mg-cat-table td::before{font-size:11px}
+  .mg-cat-table .mg-c-head{grid-column:1/-1;grid-row:1}
+  .mg-cat-table .mg-c-price{grid-column:1/5;grid-row:2}
+  .mg-cat-table .mg-c-stock{grid-column:5/7;grid-row:2}
+  .mg-cat-table .mg-c-sale{grid-column:1/5;grid-row:3}
+  .mg-cat-table .mg-c-limit{grid-column:5/7;grid-row:3}
+  .mg-cat-table .mg-c-selling{grid-column:1/3;grid-row:4}
+  .mg-cat-table .mg-c-salefeatured{grid-column:3/5;grid-row:4}
+  .mg-cat-table .mg-c-bestseller{grid-column:5/7;grid-row:4}
+  /* Field inputs fill their grouped cell (the inline widths are the
+     desktop sizes); option-row inputs in the header are untouched. */
+  .mg-cat-table .mg-c-price input,.mg-cat-table .mg-c-sale input,
+  .mg-cat-table .mg-c-limit input,.mg-cat-table .mg-c-stock input{width:100% !important;box-sizing:border-box;min-width:0}
 }
 /* fix-batch-80 item 4: catalog option rows — on a narrow Android screen
    the fixed-width price/qty/barcode inputs squeezed the option label until

@@ -5487,9 +5487,13 @@ function paintMgCatalog() {
   // fix-batch-82: the product delete button is owner-only, like user delete.
   const isOwner = state.user && (state.user.is_owner || state.user.phone === '095117366');
   if (!mgCatalog.items.length) { wrap.innerHTML = '<div class="empty">' + esc(t('empty')) + '</div>'; return; }
-  wrap.innerHTML = '<table class="mg-table"><thead><tr><th>' + esc(t('products')) + '</th><th>' + esc(t('price')) + '</th><th>' + esc(t('sale_price')) + '</th><th>' + esc(t('sale_limit_qty')) + '</th><th>' + esc(t('stock_qty')) + '</th><th>' + esc(t('selling')) + '</th><th>' + esc(t('sale_featured')) + '</th><th>' + esc(t('best_seller')) + '</th></tr></thead><tbody>' +
+  // fb120: mg-cat-table + mg-c-* cell classes scope the compact grouped
+  // phone layout (styles.css mobile grid: Price+Stock, Sale Price+Sale
+  // Limit, 3 toggles in one row). DOM/desktop column order is unchanged;
+  // other Manage tables (Devices) keep the plain stacked rows.
+  wrap.innerHTML = '<table class="mg-table mg-cat-table"><thead><tr><th>' + esc(t('products')) + '</th><th>' + esc(t('price')) + '</th><th>' + esc(t('sale_price')) + '</th><th>' + esc(t('sale_limit_qty')) + '</th><th>' + esc(t('stock_qty')) + '</th><th>' + esc(t('selling')) + '</th><th>' + esc(t('sale_featured')) + '</th><th>' + esc(t('best_seller')) + '</th></tr></thead><tbody>' +
     mgCatalog.items.map((p) =>
-      '<tr><td><div style="display:flex;gap:8px;align-items:flex-start">' +
+      '<tr><td class="mg-c-head"><div style="display:flex;gap:8px;align-items:flex-start">' +
       '<div data-photo="' + esc(String(p.id)) + '" title="' + esc(p.image_url ? t('change_photo') : t('add_photo')) + '" style="flex:none;cursor:pointer">' +
       (p.image_url
         ? '<img src="' + esc(p.image_url) + '" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block">'
@@ -5524,10 +5528,10 @@ function paintMgCatalog() {
         // main SKU above — same style, same Html5Qrcode condition.
         (window.Html5Qrcode ? '<button type="button" data-scanoptsku="' + esc(String(p.id)) + '" data-label="' + esc(o.label) + '" title="' + esc(t('scan_title')) + '" style="border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:6px 8px;font-size:14px;flex:none">📷</button>' : '') + '</div>').join('') + '</div>' : '') +
       '</div></div></td>' +
-      '<td data-label="' + esc(t('price')) + '">' + (Array.isArray(p.options) && p.options.length
+      '<td class="mg-c-price" data-label="' + esc(t('price')) + '">' + (Array.isArray(p.options) && p.options.length
         ? fmt(p.price)
         : '<input type="number" min="1" step="500" value="' + p.price + '" data-price="' + esc(String(p.id)) + '" style="width:92px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">') + '</td>' +
-      '<td data-label="' + esc(t('sale_price')) + '">' + (Array.isArray(p.options) && p.options.length
+      '<td class="mg-c-sale" data-label="' + esc(t('sale_price')) + '">' + (Array.isArray(p.options) && p.options.length
         // fb111: option products keep their sale per option (the boxes
         // under the name) — a product-level value here would set a price
         // nothing charges.
@@ -5538,11 +5542,11 @@ function paintMgCatalog() {
       // list). fb118: option products keep their limits per option (the
       // boxes under the name) — a product-level value here would set a
       // cap nothing charges, so the cell shows "—" like sale_price.
-      '<td data-label="' + esc(t('sale_limit_qty')) + '">' + (Array.isArray(p.options) && p.options.length
+      '<td class="mg-c-limit" data-label="' + esc(t('sale_limit_qty')) + '">' + (Array.isArray(p.options) && p.options.length
         ? '<span style="color:var(--muted)">—</span>'
         : '<input type="number" min="1" step="1" value="' + (p.sale_limit_qty != null ? p.sale_limit_qty : '') + '" placeholder="—" data-limit="' + esc(String(p.id)) + '" style="width:64px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px">' +
           (p.sale_limit_qty != null ? '<div style="font-size:11px;color:var(--muted);margin-top:2px">' + esc(t('sale_sold_of').replace('{s}', String(p.sale_sold || 0)).replace('{l}', String(p.sale_limit_qty))) + '</div>' : '')) + '</td>' +
-      '<td data-label="' + esc(t('stock_qty')) + '">' + (Array.isArray(p.options) && p.options.length
+      '<td class="mg-c-stock" data-label="' + esc(t('stock_qty')) + '">' + (Array.isArray(p.options) && p.options.length
         // Option products keep stock per option (inputs under the name); the
         // cell just shows the total of the managed option stocks.
         ? '<strong>' + esc(String(p.options.every((o) => o.stock == null) ? '—' : p.options.reduce((a, o) => a + (o.stock || 0), 0))) + '</strong>'
@@ -5552,9 +5556,9 @@ function paintMgCatalog() {
       // overrides stock — the product reads sold out to customers and
       // cannot be ordered — but the stock number stays untouched, so
       // unpausing restores it. One tap, no edit form.
-      '<td data-label="' + esc(t('selling')) + '"><button type="button" class="toggle' + (p.paused ? '' : ' on') + '" data-tgl="paused" data-id="' + esc(String(p.id)) + '" aria-label="' + esc(t('selling')) + '"></button></td>' +
-      '<td data-label="' + esc(t('sale_featured')) + '"><button type="button" class="toggle' + (p.sale_featured ? ' on' : '') + '" data-tgl="sale_featured" data-id="' + esc(String(p.id)) + '" aria-label="' + esc(t('sale_featured')) + '"></button></td>' +
-      '<td data-label="' + esc(t('best_seller')) + '"><button type="button" class="toggle' + (p.best_seller ? ' on' : '') + '" data-tgl="best_seller" data-id="' + esc(String(p.id)) + '" aria-label="' + esc(t('best_seller')) + '"></button></td>' +
+      '<td class="mg-c-selling" data-label="' + esc(t('selling')) + '"><button type="button" class="toggle' + (p.paused ? '' : ' on') + '" data-tgl="paused" data-id="' + esc(String(p.id)) + '" aria-label="' + esc(t('selling')) + '"></button></td>' +
+      '<td class="mg-c-salefeatured" data-label="' + esc(t('sale_featured')) + '"><button type="button" class="toggle' + (p.sale_featured ? ' on' : '') + '" data-tgl="sale_featured" data-id="' + esc(String(p.id)) + '" aria-label="' + esc(t('sale_featured')) + '"></button></td>' +
+      '<td class="mg-c-bestseller" data-label="' + esc(t('best_seller')) + '"><button type="button" class="toggle' + (p.best_seller ? ' on' : '') + '" data-tgl="best_seller" data-id="' + esc(String(p.id)) + '" aria-label="' + esc(t('best_seller')) + '"></button></td>' +
       '</tr>').join('') + '</tbody></table>';
   $$('[data-sale]', wrap).forEach((inp) => {
     inp.addEventListener('change', async () => {
