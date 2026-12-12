@@ -284,6 +284,35 @@ const I18N = {
     mo_transfer_pending: 'ငွေလွှဲဖို့ ကျန်သေးတယ်',
     mo_transfer_hint: 'Screenshot မလိုပါ — admin ကိုယ်တိုင် စစ်ပြီးသား။ လိုရင် ၂ ပုံအထိ တင်ထားလို့ရတယ်',
     push_banner_close: 'ပိတ်မယ်',
+    // fb129: AI chat assistant
+    mtab_aichat: 'AI Chat',
+    chat_bubble_label: 'AI အကူအညီ',
+    chat_greeting_pill: 'ဘာကူညီပေးရမလဲ? 💗',
+    chat_title: 'Beauty & Me Assistant',
+    chat_subtitle: 'အမြဲ ဖြေပေးနေပါတယ်',
+    chat_greeting: 'မင်္ဂလာပါရှင့် 💗 Beauty & Me မှ ကြိုဆိုပါတယ်။ ဘာကူညီပေးရမလဲရှင့်?',
+    chat_chip_find: 'ပစ္စည်းရှာချင်တယ်',
+    chat_chip_delivery: 'ပို့ခ သိချင်တယ်',
+    chat_chip_address: 'ဆိုင်လိပ်စာ',
+    chat_chip_find_msg: 'ပစ္စည်း ရှာချင်ပါတယ်ရှင့်',
+    chat_chip_delivery_msg: 'ပို့ခ ဘယ်လောက် ကျမလဲ သိချင်ပါတယ်ရှင့်',
+    chat_chip_address_msg: 'ဆိုင်လိပ်စာ နဲ့ ဖွင့်ချိန် သိချင်ပါတယ်ရှင့်',
+    chat_placeholder: 'မေးချင်တာ ရေးပါ…',
+    chat_send: 'ပို့မယ်',
+    chat_view: 'ကြည့်မယ်',
+    chat_typing: 'ဖြေနေပါတယ်…',
+    chat_error: 'တောင်းပန်ပါတယ်ရှင့် — အခု ဖြေလို့ မရသေးပါ။ Messenger မှာ မေးပေးပါနော်။',
+    chat_messenger_btn: 'Messenger မှာ မေးမယ်',
+    chat_too_long: 'စာ အရမ်းရှည်နေပါတယ် — တိုတိုလေး ရေးပေးပါနော်',
+    ai_chat_title: 'AI Chat Assistant',
+    ai_chat_hint: 'Website / App မှာ customer မေးတာတွေ AI က ဖြေပေးမယ်။ API key ကို Render Environment မှာ ANTHROPIC_API_KEY ဆိုပြီး ထည့်ရမယ် — key မရှိရင် chat ခလုတ် မပေါ်ပါ။',
+    ai_chat_enabled: 'Chat ဖွင့်ထားမယ်',
+    ai_chat_daily_cap: 'တစ်နေ့ message အကန့်အသတ်',
+    ai_chat_used_today: 'ဒီနေ့ သုံးပြီးသား',
+    ai_chat_key_ok: 'API key ချိတ်ပြီးပြီ ✓',
+    ai_chat_key_missing: 'API key မချိတ်ရသေးပါ — Render မှာ ANTHROPIC_API_KEY ထည့်ပါ',
+    ai_chat_invalid_cap: 'အကန့်အသတ် မမှန်ပါ — 1 နဲ့ အထက် ဂဏန်း ထည့်ပါ',
+    action_ai_chat_update: 'AI Chat setting ပြင်တယ်',
   },
   en: {
     nav_home: 'Home', nav_shop: 'Shop', nav_orders: 'Orders', nav_manage: 'Manage',
@@ -560,6 +589,35 @@ const I18N = {
     mo_transfer_pending: 'Transfer pending',
     mo_transfer_hint: 'No screenshot needed — the admin already verified the payment. Attach up to 2 if you want them on record.',
     push_banner_close: 'Dismiss',
+    // fb129: AI chat assistant
+    mtab_aichat: 'AI Chat',
+    chat_bubble_label: 'AI assistant',
+    chat_greeting_pill: 'How can I help? 💗',
+    chat_title: 'Beauty & Me Assistant',
+    chat_subtitle: 'Always here to help',
+    chat_greeting: 'Hello 💗 Welcome to Beauty & Me. How can I help you?',
+    chat_chip_find: 'Find a product',
+    chat_chip_delivery: 'Delivery fee',
+    chat_chip_address: 'Shop address',
+    chat_chip_find_msg: 'I am looking for a product',
+    chat_chip_delivery_msg: 'How much is the delivery fee?',
+    chat_chip_address_msg: 'What is the shop address and opening hours?',
+    chat_placeholder: 'Type your question…',
+    chat_send: 'Send',
+    chat_view: 'View',
+    chat_typing: 'Typing…',
+    chat_error: 'Sorry — I cannot answer right now. Please ask us on Messenger.',
+    chat_messenger_btn: 'Ask on Messenger',
+    chat_too_long: 'That message is too long — please keep it shorter',
+    ai_chat_title: 'AI Chat Assistant',
+    ai_chat_hint: 'The AI answers customer questions on the website / app. Set the API key in Render Environment as ANTHROPIC_API_KEY — without a key the chat bubble stays hidden.',
+    ai_chat_enabled: 'Chat enabled',
+    ai_chat_daily_cap: 'Daily message cap',
+    ai_chat_used_today: 'Used today',
+    ai_chat_key_ok: 'API key connected ✓',
+    ai_chat_key_missing: 'API key not set yet — add ANTHROPIC_API_KEY in Render',
+    ai_chat_invalid_cap: 'Invalid cap — enter a number of 1 or more',
+    action_ai_chat_update: 'Edited AI chat settings',
   },
 };
 let lang = localStorage.getItem('bm_lang') || 'my';
@@ -602,6 +660,8 @@ const state = {
   coForm: { name: '', phone: '', address: '', note: '' },
   manageTab: 'dashboard',
   manageLoaded: {},
+  currentView: 'home', // fb129: chat bubble hides on checkout/manage
+  chatAvailable: false, chatOpen: false, chatBusy: false, chatMessages: [],
 };
 const PAGE = 24;
 // fb128: payment screenshots per order (split transfers). Pyae set the
@@ -1425,6 +1485,7 @@ function applyI18n() {
 
 /* ---------------- views / nav ---------------- */
 function showView(name) {
+  state.currentView = name; // fb129
   // fb122: Manage gets a wider desktop container (~1280px, styles.css
   // body.mg-wide) so the catalog table is not squeezed into the shop's
   // 1024px column on wide monitors. Customer views keep 1024px; phones
@@ -1440,6 +1501,7 @@ function showView(name) {
   if (name === 'wishlist') loadWishlist();
   if (name === 'account') renderAccount();
   if (name === 'home') { paintVipStrip(); refreshCheckinStatus(); }
+  updateChatVisibility(); // fb129
   window.scrollTo({ top: 0 });
 }
 
@@ -3578,7 +3640,7 @@ async function openOrderDetail(id) {
 // tab are hidden for managers, and the server enforces it as well.)
 // fix-batch-104: WooCommerce tab removed — the old-site import is superseded
 // (products came via POS sync, photos migrated, customers clean-start).
-const OWNER_TABS = ['payments', 'applink', 'activity', 'vip', 'devices'];
+const OWNER_TABS = ['payments', 'applink', 'activity', 'vip', 'devices', 'aichat']; // fb129: AI chat settings owner-only
 function loadManage(tab) {
   const isOwner = state.user && (state.user.is_owner || state.user.phone === '095117366');
   const isManager = !!(state.user && state.user.is_manager);
@@ -3611,6 +3673,7 @@ function loadManage(tab) {
   else if (tab === 'applink') renderManageAppLinks(body);
   else if (tab === 'activity') renderManageActivity(body);
   else if (tab === 'devices') renderManageDevices(body);
+  else if (tab === 'aichat') renderManageAiChat(body);
 }
 /* ---------------- manage: orders ---------------- */
 let mgOrders = { q: '', status: '', offset: 0, items: [] };
@@ -6269,13 +6332,205 @@ async function renderManageAppLinks(body) {
     } catch (e) { toast(t('error_load')); }
   });
 }
+/* ---------------- AI chat assistant (fb129) ----------------
+   Floating 💬 bubble + chat panel (approved preview 2026-12-12). The
+   bubble only appears when the server says the chat is available
+   (ANTHROPIC_API_KEY set + owner toggle on + daily cap not reached) —
+   without a key the whole feature is invisible. Hidden on Checkout
+   and Manage so it can never cover Place Order or staff controls;
+   it stacks above the Messenger FAB, which stays where it was.
+   Conversation lives in memory only — never stored. */
+async function loadChatStatus() {
+  try {
+    const data = await api('/chat/status', { retryAttempts: 1 });
+    state.chatAvailable = Boolean(data && data.available);
+  } catch (e) { state.chatAvailable = false; }
+  updateChatVisibility();
+}
+function updateChatVisibility() {
+  const bubble = $('#chatBubble');
+  const pill = $('#chatPill');
+  if (!bubble) return;
+  const view = state.currentView || 'home';
+  const show = state.chatAvailable && !state.chatOpen && view !== 'checkout' && view !== 'manage';
+  bubble.hidden = !show;
+  if (pill) { pill.textContent = t('chat_greeting_pill'); pill.hidden = !show || Boolean(localStorage.getItem('bm_chat_seen')); }
+  const panel = $('#chatPanel');
+  if (panel && (view === 'checkout' || view === 'manage')) {
+    state.chatOpen = false;
+    panel.hidden = true;
+  }
+}
+function openChat() {
+  state.chatOpen = true;
+  localStorage.setItem('bm_chat_seen', '1');
+  $('#chatPanel').hidden = false;
+  paintChat();
+  updateChatVisibility();
+  const input = $('#chatInput');
+  if (input) input.focus();
+}
+function closeChat() {
+  state.chatOpen = false;
+  $('#chatPanel').hidden = true;
+  updateChatVisibility();
+}
+function paintChat() {
+  $('#chatTitle').textContent = t('chat_title');
+  $('#chatSubtitle').textContent = t('chat_subtitle');
+  $('#chatInput').placeholder = t('chat_placeholder');
+  $('#chatSend').setAttribute('aria-label', t('chat_send'));
+  $('#chatBubble').setAttribute('aria-label', t('chat_bubble_label'));
+  $('#chatPill').textContent = t('chat_greeting_pill');
+  renderChatMessages();
+}
+function chatTextHtml(text) {
+  return esc(text).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+}
+function chatCardHtml(p) {
+  const img = p.image_url
+    ? '<img class="chat-card-img" src="' + esc(p.image_url) + '" alt="" onerror="this.style.display=\'none\'">'
+    : '<span class="chat-card-img chat-card-noimg">BM</span>';
+  const was = p.was_price != null && p.was_price > p.price
+    ? '<span class="was">' + fmt(p.was_price) + '</span> ' : '';
+  return '<div class="chat-card">' + img +
+    '<div class="chat-card-info"><div class="chat-card-name">' + esc(p.name) + '</div>' +
+    '<div class="chat-card-meta">' + was + '<strong>' + fmt(p.price) + '</strong> · ' +
+    esc(p.in_stock ? t('in_stock') : t('out_stock')) + '</div></div>' +
+    '<button type="button" class="chat-card-btn" data-chat-product="' + esc(p.id) + '">' + esc(t('chat_view')) + '</button></div>';
+}
+function renderChatMessages() {
+  const box = $('#chatMessages');
+  if (!box) return;
+  let html = '<div class="chat-msg chat-msg-bot">' + chatTextHtml(t('chat_greeting')) + '</div>';
+  const hasUser = state.chatMessages.some((m) => m.role === 'user');
+  if (!hasUser) {
+    html += '<div class="chat-chips">' +
+      '<button type="button" class="chat-chip" data-chat-chip="chat_chip_find_msg">' + esc(t('chat_chip_find')) + '</button>' +
+      '<button type="button" class="chat-chip" data-chat-chip="chat_chip_delivery_msg">' + esc(t('chat_chip_delivery')) + '</button>' +
+      '<button type="button" class="chat-chip" data-chat-chip="chat_chip_address_msg">' + esc(t('chat_chip_address')) + '</button></div>';
+  }
+  for (const m of state.chatMessages) {
+    if (m.role === 'user') {
+      html += '<div class="chat-msg chat-msg-user">' + chatTextHtml(m.content) + '</div>';
+    } else {
+      html += '<div class="chat-msg chat-msg-bot">' + chatTextHtml(m.content) +
+        (m.messenger ? '<br><button type="button" class="chat-msgr-btn" data-chat-messenger="1">' + esc(t('chat_messenger_btn')) + '</button>' : '') +
+        '</div>';
+      if (m.products && m.products.length) {
+        html += m.products.map(chatCardHtml).join('');
+      }
+    }
+  }
+  if (state.chatBusy) {
+    html += '<div class="chat-msg chat-msg-bot chat-typing">' + esc(t('chat_typing')) + '</div>';
+  }
+  box.innerHTML = html;
+  $$('[data-chat-chip]', box).forEach((b) => b.addEventListener('click', () => sendChat(t(b.dataset.chatChip))));
+  $$('[data-chat-product]', box).forEach((b) => b.addEventListener('click', () => {
+    closeChat();
+    openProduct(b.dataset.chatProduct);
+  }));
+  $$('[data-chat-messenger]', box).forEach((b) => b.addEventListener('click', (ev) => openMessenger(ev)));
+  box.scrollTop = box.scrollHeight;
+}
+async function sendChat(text) {
+  const content = String(text || '').trim();
+  if (!content || state.chatBusy) return;
+  if (content.length > 1000) { toast(t('chat_too_long')); return; }
+  state.chatMessages.push({ role: 'user', content });
+  state.chatBusy = true;
+  renderChatMessages();
+  try {
+    // retryAttempts 1: a chat POST consumes daily cap + API credit, so
+    // api() must never silently re-send it (its 503 retry would also
+    // turn chat_not_configured into a "server waking" loop).
+    const data = await api('/chat', {
+      method: 'POST',
+      retryAttempts: 1,
+      timeoutMs: 45000,
+      body: JSON.stringify({
+        messages: state.chatMessages.slice(-10).map((m) => ({ role: m.role, content: m.content })),
+      }),
+    });
+    state.chatMessages.push({
+      role: 'assistant',
+      content: (data && data.reply) || '…',
+      products: (data && data.products) || [],
+    });
+  } catch (e) {
+    if (e && e.message === 'chat_message_too_long') {
+      toast(t('chat_too_long'));
+    } else {
+      state.chatMessages.push({ role: 'assistant', content: t('chat_error'), messenger: true });
+      if (e && (e.message === 'chat_not_configured' || e.message === 'chat_disabled' || e.message === 'chat_daily_cap')) {
+        state.chatAvailable = false; // bubble hides once the panel closes
+      }
+    }
+  } finally {
+    state.chatBusy = false;
+    renderChatMessages();
+  }
+}
+function wireChat() {
+  const bubble = $('#chatBubble');
+  if (!bubble) return;
+  bubble.addEventListener('click', openChat);
+  $('#chatPill').addEventListener('click', openChat);
+  $('#chatClose').addEventListener('click', closeChat);
+  const submit = () => {
+    const input = $('#chatInput');
+    const text = input.value;
+    input.value = '';
+    sendChat(text);
+  };
+  $('#chatSend').addEventListener('click', submit);
+  $('#chatInput').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); submit(); }
+  });
+}
+
+/* ---------------- manage: AI chat (fb129, owner only) ---------------- */
+async function renderManageAiChat(body) {
+  body.innerHTML = '<div class="mg-card"><h3>' + esc(t('ai_chat_title')) + '</h3>' +
+    '<p class="meta-line">' + esc(t('ai_chat_hint')) + '</p>' +
+    '<p class="meta-line" id="acKeyStatus"></p>' +
+    '<div class="field"><label><input id="acEnabled" type="checkbox"> ' + esc(t('ai_chat_enabled')) + '</label></div>' +
+    '<div class="field"><label>' + esc(t('ai_chat_daily_cap')) + '</label><input id="acCap" type="number" min="1" max="100000" step="1" inputmode="numeric"></div>' +
+    '<p class="meta-line" id="acUsed"></p>' +
+    '<button class="btn btn-primary btn-block" type="button" id="acSave">' + esc(t('save')) + '</button></div>';
+  const paint = (data) => {
+    $('#acEnabled').checked = Boolean(data.enabled);
+    $('#acCap').value = data.daily_cap;
+    $('#acUsed').textContent = t('ai_chat_used_today') + ': ' + (data.used_today || 0) + ' / ' + data.daily_cap;
+    $('#acKeyStatus').textContent = data.key_configured ? t('ai_chat_key_ok') : t('ai_chat_key_missing');
+  };
+  try { paint(await api('/manage/ai-chat')); } catch (e) { /* leave defaults */ }
+  $('#acSave').addEventListener('click', async () => {
+    const cap = parseInt($('#acCap').value, 10);
+    if (!Number.isInteger(cap) || cap < 1 || cap > 100000) { toast(t('ai_chat_invalid_cap')); return; }
+    try {
+      const data = await api('/manage/ai-chat', {
+        method: 'PUT',
+        idempotent: true,
+        body: JSON.stringify({ enabled: $('#acEnabled').checked, daily_cap: cap }),
+      });
+      paint(data);
+      toast(t('saved'));
+      loadChatStatus();
+    } catch (e) { toast(t('error_load')); }
+  });
+}
+
 /* ---------------- wiring / init ---------------- */
 function wire() {
   $('#logoHome').addEventListener('click', () => { showView('home'); });
+  wireChat(); // fb129
   $('#langToggle').addEventListener('click', () => {
     lang = lang === 'my' ? 'en' : 'my';
     localStorage.setItem('bm_lang', lang);
     applyI18n();
+    if (state.chatOpen) paintChat(); else updateChatVisibility(); // fb129
     renderChips($('#brandChips'));
     renderTypeChips($('#typeChips'));
     loadHomeGrid(true);
@@ -6889,6 +7144,7 @@ async function init() {
   loadNotifications();
   startNotifPolling();
   await loadShopInfo();
+  loadChatStatus(); // fb129: bubble appears only when the chat is available
   await loadBrands();
   await loadTypes();
   await refreshMegaSale(); // fb115: server time for the countdown + prices
