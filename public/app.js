@@ -119,8 +119,11 @@ const I18N = {
     screenshot_hint: 'ငွေလွှဲပြီးရင် Screenshot တင်မှ အော်ဒါ တင်လို့ရပါမယ်။ Screenshot မတင်ဘဲ အော်ဒါ တင်လို့မရပါ။',
     shot_upload_title: 'ငွေလွှဲပြီးရင် Screenshot ဒီမှာ တင်ပါ',
     shot_upload_sub: 'လွှဲပြီးသား Screenshot ပုံကို ရွေးပါ',
-    shot_change: 'Screenshot ပုံ ပြောင်းချင်ရင် ဒီကို နှိပ်ပါ',
     shot_uploaded: 'Screenshot တင်ပြီးပါပြီ',
+    shot_add_more: '+ နောက်တစ်ပုံ ထည့်မယ်',
+    shot_hint_max: 'ငွေ ၂ ခါ ခွဲလွှဲထားရင် screenshot ၂ ပုံအထိ တင်လို့ရတယ်',
+    shot_remove: 'ပုံ ဖျက်မယ်',
+    shot_too_many: 'Screenshot ၂ ပုံအထိပဲ တင်လို့ရပါတယ်',
     place_order: 'အော်ဒါ တင်မယ်',
     order_success: 'အော်ဒါ တင်ပြီးပါပြီ!', order_id: 'အော်ဒါ နံပါတ်',
     transfer_note: 'လွှဲငွေသည် ပစ္စည်းဖိုး Total သာ ဖြစ်ပါတယ်။ ပို့ခကို ပစ္စည်းရောက်မှ ပေးပါ။',
@@ -279,7 +282,7 @@ const I18N = {
     mo_add: 'ထည့်မယ်',
     mo_transfer_paid: 'ငွေလွှဲပြီးပြီ',
     mo_transfer_pending: 'ငွေလွှဲဖို့ ကျန်သေးတယ်',
-    mo_transfer_hint: 'Transfer အတွက် screenshot မလိုပါ — admin ကိုယ်တိုင် စစ်ပြီးသား',
+    mo_transfer_hint: 'Screenshot မလိုပါ — admin ကိုယ်တိုင် စစ်ပြီးသား။ လိုရင် ၂ ပုံအထိ တင်ထားလို့ရတယ်',
     push_banner_close: 'ပိတ်မယ်',
   },
   en: {
@@ -392,8 +395,11 @@ const I18N = {
     screenshot_hint: 'Please upload your transfer screenshot before placing the order. You cannot place a transfer order without it.',
     shot_upload_title: 'After transferring, upload your screenshot here',
     shot_upload_sub: 'Choose the screenshot of your completed transfer',
-    shot_change: 'Tap here to change the screenshot',
     shot_uploaded: 'Screenshot uploaded',
+    shot_add_more: '+ Add another screenshot',
+    shot_hint_max: 'Split your payment into two transfers? You can attach up to 2 screenshots.',
+    shot_remove: 'Remove screenshot',
+    shot_too_many: 'You can attach up to 2 screenshots.',
     place_order: 'Place Order',
     order_success: 'Order placed!', order_id: 'Order ID',
     transfer_note: 'Your transfer covers the products Total only. Please pay the delivery fee to the courier on delivery.',
@@ -552,7 +558,7 @@ const I18N = {
     mo_add: 'Add',
     mo_transfer_paid: 'Already transferred',
     mo_transfer_pending: 'Transfer pending',
-    mo_transfer_hint: 'No screenshot needed for admin orders — the admin already verified the payment',
+    mo_transfer_hint: 'No screenshot needed — the admin already verified the payment. Attach up to 2 if you want them on record.',
     push_banner_close: 'Dismiss',
   },
 };
@@ -592,12 +598,17 @@ const state = {
   detailQty: 1,
   cardOpt: {},           // card option pick: product id -> selected option label
   cardProducts: {},      // fb96: product id -> last rendered product (for stepper repaints)
-  co: { delivery: 'yangon_inner', payment: 'cod', account: null, screenshot: null },
+  co: { delivery: 'yangon_inner', payment: 'cod', account: null, screenshots: [] },
   coForm: { name: '', phone: '', address: '', note: '' },
   manageTab: 'dashboard',
   manageLoaded: {},
 };
 const PAGE = 24;
+// fb128: payment screenshots per order (split transfers). Pyae set the
+// cap at 2 for now (server storage) — raise this AND MAX_SCREENSHOTS in
+// server.js to allow more later; also update the shot_hint_max /
+// shot_too_many strings, which name the number.
+const MAX_SCREENSHOTS = 2;
 
 /* ---------------- helpers ---------------- */
 const $ = (s, el) => (el || document).querySelector(s);
@@ -2351,12 +2362,13 @@ async function openCheckout() {
     '<label class="radio-line"><input type="radio" name="payment" value="transfer"' + (state.co.payment === 'transfer' ? ' checked' : '') + '><span><span class="rl-title">' + esc(t('transfer')) + '</span></span></label>' +
     '<div id="transferBox"' + (state.co.payment === 'transfer' ? '' : ' hidden') + '>' +
     '<div class="field" style="margin-top:12px"><label>' + esc(t('choose_account')) + '</label><div id="payAccounts"></div></div>' +
-    '<div id="shotBox"' + (state.co.account || state.co.screenshot ? '' : ' hidden') + '>' +
-    '<label class="shot-drop" for="shotInput"><span class="shot-drop-icon">📷</span>' +
+    '<div id="shotBox"' + (state.co.account || state.co.screenshots.length ? '' : ' hidden') + '>' +
+    '<label class="shot-drop" id="shotDrop" for="shotInput"><span class="shot-drop-icon">📷</span>' +
     '<span class="shot-drop-title">' + esc(t('shot_upload_title')) + '</span>' +
     '<span class="shot-drop-sub">' + esc(t('shot_upload_sub')) + '</span></label>' +
     '<input id="shotInput" class="shot-input" type="file" accept="image/*">' +
-    '<div id="shotPreview" class="shot-preview"></div>' +
+    '<div id="shotThumbs" class="shot-thumbs"></div>' +
+    '<div class="shot-hint">' + esc(t('shot_hint_max')) + '</div>' +
     '<div id="shotDone" class="shot-done" hidden>✓ ' + esc(t('shot_uploaded')) + '</div>' +
     '</div></div></div>' +
 
@@ -2451,36 +2463,19 @@ function wireCheckout() {
     r.addEventListener('change', () => {
       state.co.payment = r.value;
       $('#transferBox').hidden = r.value !== 'transfer';
-      if (r.value !== 'transfer') { state.co.account = null; state.co.screenshot = null; }
+      if (r.value !== 'transfer') { state.co.account = null; state.co.screenshots = []; }
       paintShotBox();
       updatePlaceButton();
     });
   });
   $('#shotInput').addEventListener('change', async (ev) => {
     const file = ev.target.files && ev.target.files[0];
+    ev.target.value = ''; // fb128: allow re-picking the same file after a remove
     if (!file) return;
+    if (state.co.screenshots.length >= MAX_SCREENSHOTS) return;
     if (!file.type || file.type.indexOf('image/') !== 0) { toast(t('screenshot')); return; }
-    // fix-batch-81: a full-resolution phone photo sent raw as a base64 data
-    // URL is ~1.37x the file size — a 3MB camera shot blew the server's old
-    // 3mb JSON limit and the order failed with 413 "request entity too
-    // large" (Pyae's Android screenshot, 92,500 Ks order). Compress first
-    // with the same downscaleImage() the product photos already use: max
-    // 1280px JPEG 0.82 stays readable for staff verifying the transfer and
-    // lands well under the limit. If compression itself fails, fall back to
-    // the raw file (old behaviour) — the server then answers 413 and the
-    // friendly message below is shown instead of the raw error.
-    let dataUrl;
-    try {
-      dataUrl = await downscaleImage(file, 1280);
-    } catch (e) {
-      const reader = new FileReader();
-      dataUrl = await new Promise((resolve, reject) => {
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error('bad_image'));
-        reader.readAsDataURL(file);
-      });
-    }
-    state.co.screenshot = dataUrl;
+    const dataUrl = await screenshotFileToDataUrl(file);
+    if (state.co.screenshots.length < MAX_SCREENSHOTS) state.co.screenshots.push(dataUrl);
     paintShotBox();
     updatePlaceButton();
   });
@@ -2496,17 +2491,86 @@ function wireCheckout() {
   }));
   $('#placeOrderBtn').addEventListener('click', placeOrder);
 }
-// fix-batch-98: paint the screenshot box — big upload drop zone when empty,
-// preview + green check + "tap to change" once a screenshot is attached.
+// fb128: one attached-screenshot thumbnail with its ✕ remove button.
+function shotThumbHtml(src, i, removeAttr) {
+  return '<div class="shot-thumb"><img src="' + esc(src) + '" alt="screenshot">' +
+    '<button type="button" class="shot-remove" ' + removeAttr + '="' + i + '" aria-label="' + esc(t('shot_remove')) + '" title="' + esc(t('shot_remove')) + '">✕</button></div>';
+}
+// fix-batch-81: a full-resolution phone photo sent raw as a base64 data
+// URL is ~1.37x the file size — a 3MB camera shot blew the server's old
+// 3mb JSON limit and the order failed with 413 "request entity too
+// large" (Pyae's Android screenshot, 92,500 Ks order). Compress first
+// with the same downscaleImage() the product photos already use: max
+// 1280px JPEG 0.82 stays readable for staff verifying the transfer,
+// lands well under the limit, and keeps stored size small (fb128: two
+// screenshots per order). If compression itself fails, fall back to
+// the raw file (old behaviour) — the server then answers 413 and the
+// friendly message is shown instead of the raw error.
+async function screenshotFileToDataUrl(file) {
+  try {
+    return await downscaleImage(file, 1280);
+  } catch (e) {
+    const reader = new FileReader();
+    return new Promise((resolve, reject) => {
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('bad_image'));
+      reader.readAsDataURL(file);
+    });
+  }
+}
+// fb128: tap a screenshot in an order detail to see it full-screen.
+function enlargeScreenshot(src) {
+  const ov = document.createElement('div');
+  ov.className = 'shot-lightbox';
+  ov.innerHTML = '<img src="' + esc(src) + '" alt="">';
+  ov.addEventListener('click', () => ov.remove());
+  document.body.appendChild(ov);
+}
+// fb128: load every screenshot of an order into a container (indexed
+// endpoints /screenshot/1, /screenshot/2, ...), each tappable to
+// enlarge. A recorded-but-missing image leaves the "no screenshot"
+// note, exactly as the single-image loaders did before.
+async function loadOrderScreenshots(containerId, urlBase, count) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  box.innerHTML = '';
+  for (let n = 1; n <= count; n++) {
+    try {
+      const res = await fetch(urlBase + '/' + n, { headers: { 'Authorization': 'Bearer ' + state.token } });
+      if (!res.ok) continue;
+      const blob = await res.blob();
+      const img = document.createElement('img');
+      img.className = 'shot-detail-img';
+      img.alt = '';
+      img.src = URL.createObjectURL(blob);
+      img.addEventListener('click', () => enlargeScreenshot(img.src));
+      box.appendChild(img);
+    } catch (e) { /* no screenshot to show */ }
+  }
+  if (!box.children.length) box.innerHTML = '<div class="empty">' + esc(t('no_screenshot')) + '</div>';
+}
+// fix-batch-98 + fb128: paint the screenshot box — big upload drop zone
+// when empty; thumbnails with ✕ remove buttons once attached, plus a
+// dashed "+ နောက်တစ်ပုံ ထည့်မယ်" add button until MAX_SCREENSHOTS.
 function paintShotBox() {
   const box = $('#shotBox');
   if (!box) return;
-  const has = !!state.co.screenshot;
-  const title = box.querySelector('.shot-drop-title');
-  if (title) title.textContent = t(has ? 'shot_change' : 'shot_upload_title');
-  $('#shotPreview').innerHTML = has ? '<img src="' + esc(state.co.screenshot) + '" alt="screenshot">' : '';
+  const shots = state.co.screenshots;
+  const drop = $('#shotDrop');
+  if (drop) drop.hidden = shots.length > 0;
+  const thumbs = $('#shotThumbs');
+  if (thumbs) {
+    thumbs.innerHTML = shots.map((src, i) => shotThumbHtml(src, i, 'data-shot-remove')).join('') +
+      (shots.length && shots.length < MAX_SCREENSHOTS
+        ? '<label class="shot-add" for="shotInput">' + esc(t('shot_add_more')) + '</label>' : '');
+    $$('[data-shot-remove]', thumbs).forEach((b) => b.addEventListener('click', () => {
+      state.co.screenshots.splice(Number(b.dataset.shotRemove), 1);
+      paintShotBox();
+      updatePlaceButton();
+    }));
+  }
   const done = $('#shotDone');
-  if (done) done.hidden = !has;
+  if (done) done.hidden = shots.length === 0;
 }
 function updatePlaceButton() {
   // fix-batch-98: the button is NEVER disabled for a missing screenshot —
@@ -2515,7 +2579,7 @@ function updatePlaceButton() {
   // The amber hint above the button still warns while it is missing.
   const hint = $('#coHint');
   if (!hint) return;
-  if (state.co.payment === 'transfer' && !state.co.screenshot) {
+  if (state.co.payment === 'transfer' && state.co.screenshots.length === 0) {
     hint.hidden = false;
     hint.className = 'hint warn';
     hint.textContent = t('screenshot_hint');
@@ -2548,7 +2612,7 @@ async function placeOrder() {
     return;
   }
   if (!/^0\d{7,11}$/.test(phone.replace(/[\s-]/g, ''))) { showFieldError('coPhone', 'invalid_phone'); return; }
-  if (state.co.payment === 'transfer' && !state.co.screenshot) {
+  if (state.co.payment === 'transfer' && state.co.screenshots.length === 0) {
     err.textContent = t('screenshot_required_err'); err.hidden = false;
     // fix-batch-98: point at the exact missing step — reveal the box, scroll
     // to it and pulse it, so the tap always answers "what is missing?".
@@ -2572,7 +2636,7 @@ async function placeOrder() {
   };
   if (state.co.payment === 'transfer') {
     payload.payment.account = state.co.account ? (state.co.account.method + ' ' + state.co.account.account_number) : undefined;
-    payload.payment.screenshot_data = state.co.screenshot;
+    payload.payment.screenshot_datas = state.co.screenshots.slice(); // fb128: up to MAX_SCREENSHOTS
   }
   if (state.coupon) payload.coupon_code = state.coupon.code;
   // fix-batch-93: picked check-in coupons ride along — the server
@@ -2595,7 +2659,7 @@ async function placeOrder() {
     refreshCheckinStatus();
     // Fresh checkout next time — the saved form is cleared only after a
     // successful order, never when the customer just navigates away.
-    state.co = { delivery: 'yangon_inner', payment: 'cod', account: null, screenshot: null };
+    state.co = { delivery: 'yangon_inner', payment: 'cod', account: null, screenshots: [] };
     state.coForm = { name: '', phone: '', address: '', note: '' };
     saveCart(); saveCoupon(); updateCartBadge(); renderCart();
     const feeLine = order.delivery_note
@@ -2618,6 +2682,8 @@ async function placeOrder() {
     btn.disabled = false;
     if (e.status === 400 && e.data && e.data.error === 'screenshot_required') {
       err.textContent = t('screenshot_required_err');
+    } else if (e.data && e.data.error === 'too_many_screenshots') {
+      err.textContent = t('shot_too_many');
     } else if (e.status === 413 || (e.data && (e.data.error === 'payload_too_large' || e.data.error === 'screenshot_too_large'))) {
       // fix-batch-81: never show the raw "request entity too large" or
       // "screenshot_too_large" — the screenshot was too big (e.g. an
@@ -3497,8 +3563,8 @@ async function openOrderDetail(id) {
       // fix-batch-87 (2): the transfer screenshot — uploaded at checkout,
       // or attached later by the admin. Fetched from the customer
       // screenshot endpoint (ownership-checked), never inlined.
-      (o.has_screenshot ? '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('screenshot')) + '</div><img id="custShotImg" alt="" style="width:100%;border-radius:10px;border:1px solid var(--line)" hidden>' : '');
-    if (o.has_screenshot) loadCustomerScreenshot(o.id);
+      (o.has_screenshot ? '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('screenshot')) + '</div><div id="custShots"></div>' : '');
+    if (o.has_screenshot) loadCustomerScreenshot(o.id, o.screenshot_count || 1);
   } catch (e) {
     $('#orderBody').innerHTML = '<div class="error-box">' + esc(t('error_load')) + '</div>';
   }
@@ -3668,6 +3734,7 @@ function mgManualReset() {
     address: '',
     payment: 'cod',
     transferStatus: 'pending',
+    screenshots: [],     // fb128: optional, up to MAX_SCREENSHOTS
     note: '',
     preview: null,       // {subtotal, vip_discount, vip_pct, total, delivery_fee}
     created: null,       // {order, new_customer, temp_password}
@@ -3680,6 +3747,20 @@ function mgManualSteps() {
 }
 function mgManualSubtotal() {
   return mgManual.items.reduce((a, i) => a + i.unit_price * i.qty, 0);
+}
+// fb128: manual-order screenshot picker — same thumbnails as checkout,
+// but the add button shows from the start (attaching is optional here).
+function paintMoShots() {
+  const box = $('#moShotThumbs');
+  if (!box || !mgManual) return;
+  const shots = mgManual.screenshots;
+  box.innerHTML = shots.map((src, i) => shotThumbHtml(src, i, 'data-mo-shot-remove')).join('') +
+    (shots.length < MAX_SCREENSHOTS
+      ? '<label class="shot-add" for="moShotInput">' + esc(shots.length ? t('shot_add_more') : '+ ' + t('upload_screenshot')) + '</label>' : '');
+  $$('[data-mo-shot-remove]', box).forEach((b) => b.addEventListener('click', () => {
+    mgManual.screenshots.splice(Number(b.dataset.moShotRemove), 1);
+    paintMoShots();
+  }));
 }
 // Server-side totals (VIP discount included) — compute-only, so it is
 // safe to retry after a wake-up timeout (fix-batch-83 pattern).
@@ -3820,7 +3901,12 @@ async function renderManualOrder(body) {
       '<div id="moTransferBox"' + (m.payment === 'transfer' ? '' : ' hidden') + '>' +
       '<div class="muted" style="margin:8px 0">' + esc(t('mo_transfer_hint')) + '</div>' +
       '<label class="radio-line"><input type="radio" name="moTransferStatus" value="paid"' + (m.transferStatus === 'paid' ? ' checked' : '') + '><span><span class="rl-title">' + esc(t('mo_transfer_paid')) + '</span></span></label>' +
-      '<label class="radio-line"><input type="radio" name="moTransferStatus" value="pending"' + (m.transferStatus === 'pending' ? ' checked' : '') + '><span><span class="rl-title">' + esc(t('mo_transfer_pending')) + '</span></span></label></div></div>' +
+      '<label class="radio-line"><input type="radio" name="moTransferStatus" value="pending"' + (m.transferStatus === 'pending' ? ' checked' : '') + '><span><span class="rl-title">' + esc(t('mo_transfer_pending')) + '</span></span></label>' +
+      // fb128: optional screenshots for the record (never required here).
+      '<div class="field" style="margin-top:10px"><label>' + esc(t('upload_screenshot')) + '</label>' +
+      '<div id="moShotThumbs" class="shot-thumbs"></div>' +
+      '<input id="moShotInput" class="shot-input" type="file" accept="image/*">' +
+      '<div class="shot-hint">' + esc(t('shot_hint_max')) + '</div></div></div></div>' +
       '<div id="moStep3Err" class="error-text" hidden></div>' +
       '<div class="row-flex" style="margin-top:12px"><button class="btn btn-outline" type="button" id="moPrevBtn">' + esc(t('mo_back')) + '</button>' +
       '<button class="btn btn-primary" type="button" id="moNextBtn" style="flex:1">' + esc(t('mo_next')) + '</button></div>';
@@ -3828,9 +3914,22 @@ async function renderManualOrder(body) {
     $('#moBackBtn').addEventListener('click', () => loadManage('orders'));
     $$('input[name="moPayment"]', body).forEach((r) => r.addEventListener('change', () => {
       mgManual.payment = r.value;
+      if (r.value !== 'transfer') mgManual.screenshots = [];
       const box = $('#moTransferBox');
       if (box) box.hidden = r.value !== 'transfer';
+      paintMoShots();
     }));
+    paintMoShots();
+    const moShotInput = $('#moShotInput');
+    if (moShotInput) moShotInput.addEventListener('change', async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (!file || mgManual.screenshots.length >= MAX_SCREENSHOTS) return;
+      if (!file.type || file.type.indexOf('image/') !== 0) { toast(t('screenshot')); return; }
+      const dataUrl = await screenshotFileToDataUrl(file);
+      if (mgManual.screenshots.length < MAX_SCREENSHOTS) mgManual.screenshots.push(dataUrl);
+      paintMoShots();
+    });
     $$('input[name="moTransferStatus"]', body).forEach((r) => r.addEventListener('change', () => { mgManual.transferStatus = r.value; }));
     $$('input[name="moDelivery"]', body).forEach((r) => r.addEventListener('change', () => { mgManual.delivery = r.value; }));
     $('#moPrevBtn').addEventListener('click', () => {
@@ -3883,6 +3982,7 @@ async function renderManualOrder(body) {
     '<div class="line"><strong>' + esc(t('total')) + '</strong><strong>' + fmt(total) + '</strong></div>' +
     '<div class="delivery-line">' + esc(deliveryLabel(m.delivery)) + ' — ' + esc(t(DELIVERY[m.delivery].noteKey)) + '</div>' +
     '<div class="line"><span>' + esc(t('payment')) + '</span><span>' + esc(t(m.payment)) + (m.payment === 'transfer' ? ' — ' + esc(t(m.transferStatus === 'paid' ? 'mo_transfer_paid' : 'mo_transfer_pending')) : '') + '</span></div>' +
+    (m.payment === 'transfer' && m.screenshots.length ? '<div class="line"><span>' + esc(t('screenshot')) + '</span><span>' + m.screenshots.length + '</span></div>' : '') +
     (m.note ? '<div class="order-note"><div class="order-note-label">' + esc(t('order_note')) + '</div>' + esc(m.note) + '</div>' : '') +
     '</div>' +
     '<div id="moCreateErr" class="error-text" hidden></div>' +
@@ -3905,7 +4005,7 @@ async function renderManualOrder(body) {
         items: m.items.map((i) => ({ product_id: i.product_id, option_label: i.option_label, qty: i.qty })),
         delivery_method: m.delivery,
         address: m.delivery === 'pickup' ? '' : m.address,
-        payment: { method: m.payment, transfer_status: m.payment === 'transfer' ? m.transferStatus : undefined },
+        payment: { method: m.payment, transfer_status: m.payment === 'transfer' ? m.transferStatus : undefined, screenshot_datas: m.payment === 'transfer' && m.screenshots.length ? m.screenshots.slice() : undefined },
         note: m.note,
       }) });
       mgManual.created = res;
@@ -4039,20 +4139,26 @@ async function openAdminOrder(id) {
     // fix-batch-87: transfer orders get the screenshot upload + paid /
     // pending controls (manager only); other orders keep the old display.
     const isTransfer = pay.method === 'transfer';
+    // fb128: up to MAX_SCREENSHOTS images, each tappable to enlarge;
+    // the late-attach upload stays available until the cap is reached
+    // (attaching appends — a second receipt from Messenger).
+    const shotCount = o.screenshot_count || (o.has_screenshot ? 1 : 0);
     const shotSection = isTransfer
       ? '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('screenshot')) + '</div>' +
-        (o.has_screenshot
-          ? '<img id="adminShotImg" alt="" style="width:100%;border-radius:10px;border:1px solid var(--line)" hidden>'
+        (shotCount
+          ? '<div id="adminShots"></div>'
           : '<div class="empty" id="adminShotEmpty">' + esc(t('no_screenshot')) + '</div>') +
+        (isManager && shotCount < MAX_SCREENSHOTS
+          ? '<div id="adminShotUploadBox"><div class="field" style="margin-top:10px"><label>' + esc(t('upload_screenshot')) + '</label><input id="adminShotInput" type="file" accept="image/*"><div class="muted" style="font-size:12px;margin-top:4px">' + esc(t('screenshot_upload_hint')) + '</div></div>' +
+            '<div class="row-flex" style="margin-top:6px"><button type="button" class="btn btn-primary" id="adminShotUpload">' + esc(t('upload_screenshot')) + '</button><span id="adminShotMsg" style="font-size:13px;color:var(--muted)"></span></div></div>'
+          : '') +
         (isManager
-          ? '<div class="field" style="margin-top:10px"><label>' + esc(t('upload_screenshot')) + '</label><input id="adminShotInput" type="file" accept="image/*"><div class="muted" style="font-size:12px;margin-top:4px">' + esc(t('screenshot_upload_hint')) + '</div></div>' +
-            '<div class="row-flex" style="margin-top:6px"><button type="button" class="btn btn-primary" id="adminShotUpload">' + esc(t('upload_screenshot')) + '</button><span id="adminShotMsg" style="font-size:13px;color:var(--muted)"></span></div>' +
-            '<div style="margin-top:10px"><div class="muted" style="font-size:13px;margin-bottom:6px">' + esc(t('transfer')) + '</div><div class="row-flex">' +
+          ? '<div style="margin-top:10px"><div class="muted" style="font-size:13px;margin-bottom:6px">' + esc(t('transfer')) + '</div><div class="row-flex">' +
             '<button type="button" class="btn ' + (pay.transfer_status === 'paid' ? 'btn-primary' : 'btn-outline') + '" data-transferstatus="paid">' + esc(t('transfer_paid')) + '</button>' +
             '<button type="button" class="btn ' + (pay.transfer_status === 'paid' ? 'btn-outline' : 'btn-primary') + '" data-transferstatus="pending">' + esc(t('transfer_pending')) + '</button></div></div>'
           : '')
       : (o.has_screenshot
-        ? '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('screenshot')) + '</div><img id="adminShotImg" alt="" style="width:100%;border-radius:10px;border:1px solid var(--line)" hidden>'
+        ? '<hr><div style="font-weight:700;margin-bottom:8px">' + esc(t('screenshot')) + '</div><div id="adminShots"></div>'
         : '<hr><div class="empty">' + esc(t('no_screenshot')) + '</div>');
     $('#orderBody').innerHTML =
       '<div class="line"><span>' + esc(t('order_id')) + '</span><strong>' + esc(o.id) + '</strong></div>' +
@@ -4115,7 +4221,7 @@ async function openAdminOrder(id) {
       (isOwner && o.status !== 'delivered'
         ? '<hr><div style="margin-top:10px"><button type="button" class="btn btn-danger btn-block" id="adminOrderDeleteBtn">🗑️ ' + esc(t('order_delete')) + '</button></div>'
         : '');
-    if (o.has_screenshot) loadAdminScreenshot(o.id);
+    if (o.has_screenshot) loadAdminScreenshot(o.id, shotCount);
     // fix-batch-87 (3): print the voucher on the shop's 80mm thermal
     // printer via the browser print dialog — anyone who can open the
     // order can print it. fix-batch-88: each print is logged in the
@@ -4166,27 +4272,26 @@ async function openAdminOrder(id) {
       const file = input && input.files && input.files[0];
       if (!file || !file.type || file.type.indexOf('image/') !== 0) { if (msg) msg.textContent = t('screenshot'); return; }
       if (msg) msg.textContent = t('loading');
-      let dataUrl;
-      try { dataUrl = await downscaleImage(file, 1280); }
-      catch (e) {
-        const reader = new FileReader();
-        dataUrl = await new Promise((resolve, reject) => {
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = () => reject(new Error('bad_image'));
-          reader.readAsDataURL(file);
-        });
-      }
+      const dataUrl = await screenshotFileToDataUrl(file);
       try {
-        await api('/manage/orders/' + encodeURIComponent(o.id) + '/screenshot', { method: 'POST', body: JSON.stringify({ screenshot_data: dataUrl }) });
+        // fb128: the server appends up to MAX_SCREENSHOTS total.
+        const res = await api('/manage/orders/' + encodeURIComponent(o.id) + '/screenshot', { method: 'POST', body: JSON.stringify({ screenshot_data: dataUrl }) });
         o.has_screenshot = true;
+        o.screenshot_count = (res.order && res.order.screenshot_count) || ((o.screenshot_count || 0) + 1);
         const empty = $('#adminShotEmpty');
-        if (empty) empty.outerHTML = '<img id="adminShotImg" alt="" style="width:100%;border-radius:10px;border:1px solid var(--line)" hidden>';
-        loadAdminScreenshot(o.id);
+        if (empty) empty.outerHTML = '<div id="adminShots"></div>';
+        loadAdminScreenshot(o.id, o.screenshot_count);
+        if (o.screenshot_count >= MAX_SCREENSHOTS) {
+          const uploadBox = $('#adminShotUploadBox');
+          if (uploadBox) uploadBox.hidden = true;
+        }
         if (msg) msg.textContent = t('saved');
         toast(t('saved'));
         loadMgOrders(true);
       } catch (e) {
-        if (msg) msg.textContent = (e.status === 413 || (e.data && (e.data.error === 'payload_too_large' || e.data.error === 'screenshot_too_large'))) ? t('screenshot_too_big') : t('error_load');
+        if (msg) msg.textContent = (e.data && e.data.error === 'too_many_screenshots')
+          ? t('shot_too_many')
+          : (e.status === 413 || (e.data && (e.data.error === 'payload_too_large' || e.data.error === 'screenshot_too_large'))) ? t('screenshot_too_big') : t('error_load');
       }
     });
     // fix-batch-87 (2b): mark the transfer paid / pending. Same-value
@@ -4381,35 +4486,18 @@ function renderAdminOrderEdit(o) {
   };
   paint();
 }
-async function loadAdminScreenshot(orderId) {
-  try {
-    const res = await fetch('/api/manage/orders/' + encodeURIComponent(orderId) + '/screenshot', { headers: { 'Authorization': 'Bearer ' + state.token } });
-    const img = $('#adminShotImg');
-    if (!res.ok) {
-      // The order recorded a screenshot but the file is gone (orders placed
-      // before screenshots moved to the database lost theirs on redeploy).
-      if (img) img.outerHTML = '<div class="empty">' + esc(t('no_screenshot')) + '</div>';
-      return;
-    }
-    const blob = await res.blob();
-    if (img) { img.src = URL.createObjectURL(blob); img.hidden = false; }
-  } catch (e) { /* no screenshot to show */ }
+async function loadAdminScreenshot(orderId, count) {
+  // fb128: every screenshot (the recorded-but-gone case — orders placed
+  // before screenshots moved to the database — still ends in the
+  // "no screenshot" note inside loadOrderScreenshots).
+  await loadOrderScreenshots('adminShots', '/api/manage/orders/' + encodeURIComponent(orderId) + '/screenshot', count || 1);
 }
 
-// fix-batch-87 (2): the customer sees their own order's screenshot in
-// My Orders — same image as the admin view, fetched from the customer
+// fix-batch-87 (2): the customer sees their own order's screenshots in
+// My Orders — same images as the admin view, fetched from the customer
 // screenshot endpoint (ownership-checked on the server).
-async function loadCustomerScreenshot(orderId) {
-  try {
-    const res = await fetch('/api/orders/' + encodeURIComponent(orderId) + '/screenshot', { headers: { 'Authorization': 'Bearer ' + state.token } });
-    const img = $('#custShotImg');
-    if (!res.ok) {
-      if (img) img.outerHTML = '<div class="empty">' + esc(t('no_screenshot')) + '</div>';
-      return;
-    }
-    const blob = await res.blob();
-    if (img) { img.src = URL.createObjectURL(blob); img.hidden = false; }
-  } catch (e) { /* no screenshot to show */ }
+async function loadCustomerScreenshot(orderId, count) {
+  await loadOrderScreenshots('custShots', '/api/orders/' + encodeURIComponent(orderId) + '/screenshot', count || 1);
 }
 
 /* ---------------- fix-batch-87 (3): print the voucher on an 80mm

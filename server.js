@@ -40,6 +40,81 @@ const MANAGER_PHONE = '095117366';
 const SHOP_PHONE = '09765117366';
 const OFFICIAL_BRANDS = ['COSRX', 'ANUA', 'KUNDAL', 'P.CALM', 'BEBREEZE'];
 
+// fb128: payment screenshots per order. Customers who split a transfer
+// across two payments asked to attach both receipts. Pyae set the cap
+// at 2 for now (server storage) — to allow more later, raise this and
+// MAX_SCREENSHOTS in public/app.js; storage keys (order_id, order_id#2,
+// ...) and the indexed screenshot endpoints already generalize.
+const MAX_SCREENSHOTS = 2;
+
+// How many screenshots an order carries. Pre-fb128 orders have no
+// screenshot_count — screenshot_path alone means exactly 1.
+function screenshotCount(order) {
+  if (!order || !order.screenshot_path) return 0;
+  const n = parseInt(order.screenshot_count, 10);
+  return Number.isFinite(n) && n > 0 ? n : 1;
+}
+
+// Collect the screenshot data URLs from a payment object. New clients
+// send payment.screenshot_datas (array); older cached clients send the
+// single payment.screenshot_data — both keep working.
+function collectScreenshotDatas(payment) {
+  const p = payment || {};
+  if (Array.isArray(p.screenshot_datas)) return p.screenshot_datas.filter((d) => d != null && d !== '');
+  return p.screenshot_data ? [p.screenshot_data] : [];
+}
+
+// Validate screenshot data URLs (same rules as the old single upload:
+// image data URL, decoded size at most 2MB each). Returns an error code
+// string, or null when every image is acceptable.
+function validateScreenshotDatas(datas) {
+  if (datas.length > MAX_SCREENSHOTS) return 'too_many_screenshots';
+  for (const dataUrl of datas) {
+    const m = String(dataUrl).match(/^data:(image\/[a-z]+);base64,(.+)$/);
+    if (!m) return 'invalid_screenshot';
+    if (Buffer.from(m[2], 'base64').length > 2 * 1024 * 1024) return 'screenshot_too_large';
+  }
+  return null;
+}
+
+async function saveOrderScreenshots(orderId, datas, startIdx = 0) {
+  for (let i = 0; i < datas.length; i++) {
+    await store.saveScreenshot(orderId, String(datas[i]), startIdx + i);
+  }
+}
+
+// Serve screenshot #idx (0-based) of an order: database first, then the
+// pre-2026-11-19 disk file (first screenshot only). Returns false when
+// there is nothing to serve so the caller answers its own 404 shape.
+async function sendOrderScreenshot(res, order, idx) {
+  const shot = await store.getScreenshot(order.id, idx);
+  if (shot) {
+    const m = String(shot).match(/^data:(image\/[a-z]+);base64,(.+)$/);
+    if (m) {
+      res.setHeader('Content-Type', m[1]);
+      res.send(Buffer.from(m[2], 'base64'));
+      return true;
+    }
+  }
+  if (idx === 0) {
+    const file = path.join(store.uploadsDir, `${order.id}.jpg`);
+    if (fs.existsSync(file)) {
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.sendFile(file);
+      return true;
+    }
+  }
+  return false;
+}
+
+// 1-based :n route param → 0-based index (no param = first screenshot).
+// -1 when the param is not a positive integer.
+function screenshotIdxParam(req) {
+  if (req.params.n == null) return 0;
+  const n = parseInt(req.params.n, 10);
+  return Number.isInteger(n) && n >= 1 && String(n) === String(req.params.n).trim() ? n - 1 : -1;
+}
+
 // fix-batch-81: 3mb → 10mb. A full-resolution phone photo sent as a
 // base64 data URL is ~1.37x the file size, so a 3MB camera shot blew the
 // old 3mb JSON limit and the order failed with 413 "request entity too
@@ -1385,6 +1460,11 @@ app.get('/api/pos-sync/orders', posSyncAuth, async (req, res, next) => {
         payment_screenshot_url: o.screenshot_path
           ? `${req.protocol}://${req.get('host')}/api/pos-sync/orders/${encodeURIComponent(o.id)}/screenshot`
           : null,
+        // fb128: every screenshot (up to MAX_SCREENSHOTS), 1-based
+        // indexed URLs; the singular field above stays for the POS
+        // build that only knows one.
+        payment_screenshot_urls: Array.from({ length: screenshotCount(o) }, (_, i) =>
+          `${req.protocol}://${req.get('host')}/api/pos-sync/orders/${encodeURIComponent(o.id)}/screenshot/${i + 1}`),
         note: o.note || null,
       };
     });
@@ -1396,27 +1476,20 @@ app.get('/api/pos-sync/orders', posSyncAuth, async (req, res, next) => {
 // Payment screenshot for a pulled order (same secret auth — the
 // customer screenshot endpoint needs a customer login, which the POS
 // does not have). The POS fetches this server-side with the secret.
-app.get('/api/pos-sync/orders/:order_no/screenshot', posSyncAuth, async (req, res, next) => {
+async function posSyncScreenshot(req, res, next) {
   try {
     const order = await store.getOrder(req.params.order_no);
     if (!order) return res.status(404).json({ ok: false, error: 'order_not_found' });
-    if (!order.screenshot_path) return res.status(404).json({ ok: false, error: 'screenshot_not_found' });
-    const shot = await store.getScreenshot(order.id);
-    if (shot) {
-      const m = String(shot).match(/^data:(image\/[a-z]+);base64,(.+)$/);
-      if (m) {
-        res.setHeader('Content-Type', m[1]);
-        return res.send(Buffer.from(m[2], 'base64'));
-      }
+    const idx = screenshotIdxParam(req);
+    if (idx < 0 || idx >= screenshotCount(order)) {
+      return res.status(404).json({ ok: false, error: 'screenshot_not_found' });
     }
-    const file = path.join(store.uploadsDir, `${order.id}.jpg`);
-    if (fs.existsSync(file)) {
-      res.setHeader('Content-Type', 'image/jpeg');
-      return res.sendFile(file);
-    }
+    if (await sendOrderScreenshot(res, order, idx)) return;
     return res.status(404).json({ ok: false, error: 'screenshot_not_found' });
   } catch (err) { return next(err); }
-});
+}
+app.get('/api/pos-sync/orders/:order_no/screenshot', posSyncAuth, posSyncScreenshot);
+app.get('/api/pos-sync/orders/:order_no/screenshot/:n', posSyncAuth, posSyncScreenshot);
 
 // POS pushes an order status back (staff confirmed / shipped /
 // delivered / cancelled in the POS). Statuses map 1:1 onto the
@@ -3003,9 +3076,13 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     if (paymentMethod !== 'cod' && paymentMethod !== 'transfer') {
       return res.status(400).json({ error: 'invalid_payment_method' });
     }
-    if (paymentMethod === 'transfer' && !payment.screenshot_data) {
+    // fb128: up to MAX_SCREENSHOTS payment screenshots (split transfers).
+    const screenshotDatas = collectScreenshotDatas(payment);
+    if (paymentMethod === 'transfer' && screenshotDatas.length === 0) {
       return res.status(400).json({ error: 'screenshot_required' });
     }
+    const screenshotError = validateScreenshotDatas(screenshotDatas);
+    if (screenshotError) return res.status(400).json({ error: screenshotError });
     // fix-batch-79 item 3: per-order customer note (optional, max 200
     // chars). Stored on the order and shown to staff — never saved to
     // the account, and never changes already-placed orders.
@@ -3153,16 +3230,13 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     const now = new Date();
     const orderId = await nextVoucherNumber();
 
-    // Payment screenshot (transfer only): stored in the database, never
+    // Payment screenshots (transfer only): stored in the database, never
     // echoed back. Disk storage used to lose every screenshot on redeploy
     // (Render's free disk is wiped), while the order still claimed one.
+    // fb128: validated above, before the order number was drawn.
     let screenshotPath = null;
-    if (payment.screenshot_data) {
-      const m = String(payment.screenshot_data).match(/^data:(image\/[a-z]+);base64,(.+)$/);
-      if (!m) return res.status(400).json({ error: 'invalid_screenshot' });
-      const buf = Buffer.from(m[2], 'base64');
-      if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: 'screenshot_too_large' });
-      await store.saveScreenshot(orderId, payment.screenshot_data);
+    if (screenshotDatas.length) {
+      await saveOrderScreenshots(orderId, screenshotDatas);
       screenshotPath = 'db';
     }
 
@@ -3198,6 +3272,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
       note: cleanNote,
       pos_voucher: null,
       screenshot_path: screenshotPath,
+      screenshot_count: screenshotDatas.length,
       user_id: req.user ? req.user.id : null,
       user_phone: req.user ? req.user.phone : null,
       stock_adjusted: false,
@@ -3309,13 +3384,17 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
     if (paymentMethod !== 'cod' && paymentMethod !== 'transfer' && paymentMethod !== 'in_store') {
       return res.status(400).json({ error: 'invalid_payment_method' });
     }
-    // Transfer: NO screenshot for admin orders — the admin already
-    // verified the payment (Messenger photo or paid at the shop).
-    // Record whether the money is in (paid) or still owed (pending).
+    // Transfer: screenshot NOT required for admin orders — the admin
+    // already verified the payment (Messenger photo or paid at the
+    // shop). fb128: up to MAX_SCREENSHOTS may still be attached for the
+    // record. Record whether the money is in (paid) or still owed.
     let transferStatus = null;
     if (paymentMethod === 'transfer') {
       transferStatus = body.payment.transfer_status === 'paid' ? 'paid' : 'pending';
     }
+    const screenshotDatas = collectScreenshotDatas(body.payment);
+    const screenshotError = validateScreenshotDatas(screenshotDatas);
+    if (screenshotError) return res.status(400).json({ error: screenshotError });
     const cleanNote = body.note == null ? '' : String(body.note).trim();
     if (cleanNote.length > 200) return res.status(400).json({ error: 'invalid_note' });
     // Resolve the customer: an existing account, or create one on the
@@ -3365,6 +3444,7 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
     const total = resolved.subtotal - vip.discount - tier.discount - revlon.discount - mega.discount;
     const now = new Date();
     const orderId = await nextVoucherNumber();
+    if (screenshotDatas.length) await saveOrderScreenshots(orderId, screenshotDatas);
     const order = {
       id: orderId,
       items: resolved.orderItems,
@@ -3393,7 +3473,8 @@ app.post('/api/manage/orders', authMiddleware, managerMiddleware, async (req, re
       coupon_code: null,
       note: cleanNote,
       pos_voucher: null,
-      screenshot_path: null,
+      screenshot_path: screenshotDatas.length ? 'db' : null,
+      screenshot_count: screenshotDatas.length,
       user_id: customerUser.id,
       user_phone: custPhone,
       stock_adjusted: false,
@@ -3452,7 +3533,7 @@ function stripOrderPrivate(o) {
   // fix-batch-87: the customer detail needs to know a screenshot exists
   // (to show it) — the image itself is never inlined here, only fetched
   // from the customer screenshot endpoint after an ownership check.
-  return { ...rest, has_screenshot: Boolean(o.screenshot_path) };
+  return { ...rest, has_screenshot: Boolean(o.screenshot_path), screenshot_count: screenshotCount(o) };
 }
 
 app.get('/api/orders/:id', authMiddleware, async (req, res, next) => {
@@ -3471,7 +3552,7 @@ app.get('/api/orders/:id', authMiddleware, async (req, res, next) => {
 // in My Orders (uploaded at checkout, or attached later by the admin).
 // Same ownership check as GET /api/orders/:id — a stranger gets 403,
 // and the image is never listed in any order response.
-app.get('/api/orders/:id/screenshot', authMiddleware, async (req, res, next) => {
+async function customerScreenshot(req, res, next) {
   try {
     const order = await store.getOrder(req.params.id);
     if (!order) return res.status(404).json({ error: 'order_not_found' });
@@ -3479,23 +3560,16 @@ app.get('/api/orders/:id/screenshot', authMiddleware, async (req, res, next) => 
     const isOwner = order.user_id === req.user.id
       || (order.customer && order.customer.phone === req.user.phone);
     if (!isManager && !isOwner) return res.status(403).json({ error: 'forbidden' });
-    if (!order.screenshot_path) return res.status(404).json({ error: 'screenshot_not_found' });
-    const shot = await store.getScreenshot(order.id);
-    if (shot) {
-      const m = String(shot).match(/^data:(image\/[a-z]+);base64,(.+)$/);
-      if (m) {
-        res.setHeader('Content-Type', m[1]);
-        return res.send(Buffer.from(m[2], 'base64'));
-      }
+    const idx = screenshotIdxParam(req);
+    if (idx < 0 || idx >= screenshotCount(order)) {
+      return res.status(404).json({ error: 'screenshot_not_found' });
     }
-    const file = path.join(store.uploadsDir, `${order.id}.jpg`);
-    if (fs.existsSync(file)) {
-      res.setHeader('Content-Type', 'image/jpeg');
-      return res.sendFile(file);
-    }
+    if (await sendOrderScreenshot(res, order, idx)) return;
     return res.status(404).json({ error: 'screenshot_not_found' });
   } catch (err) { return next(err); }
-});
+}
+app.get('/api/orders/:id/screenshot', authMiddleware, customerScreenshot);
+app.get('/api/orders/:id/screenshot/:n', authMiddleware, customerScreenshot);
 
 app.get('/api/shop-info', async (_req, res, next) => {
   try {
@@ -3660,7 +3734,7 @@ app.post('/api/manage/mail-test', authMiddleware, managerMiddleware, async (_req
 
 function adminOrderShape(o) {
   const { screenshot_path, ...rest } = o;
-  return { ...rest, has_screenshot: Boolean(screenshot_path) };
+  return { ...rest, has_screenshot: Boolean(screenshot_path), screenshot_count: screenshotCount(o) };
 }
 
 app.get('/api/manage/orders', authMiddleware, orderStaffMiddleware, async (req, res, next) => {
@@ -3887,13 +3961,19 @@ app.post('/api/manage/orders/:id/screenshot', authMiddleware, managerMiddleware,
     if (!order) return res.status(404).json({ error: 'order_not_found' });
     const pay = order.payment || {};
     if (pay.method !== 'transfer') return res.status(400).json({ error: 'not_transfer_order' });
-    const dataUrl = req.body && req.body.screenshot_data;
-    const m = String(dataUrl || '').match(/^data:(image\/[a-z]+);base64,(.+)$/);
-    if (!m) return res.status(400).json({ error: 'invalid_screenshot' });
-    const buf = Buffer.from(m[2], 'base64');
-    if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: 'screenshot_too_large' });
-    await store.saveScreenshot(order.id, String(dataUrl));
+    // fb128: attach APPENDS (a second receipt sent later in Messenger)
+    // up to MAX_SCREENSHOTS total — it no longer replaces the first.
+    const datas = collectScreenshotDatas(req.body);
+    if (datas.length === 0) return res.status(400).json({ error: 'invalid_screenshot' });
+    const current = screenshotCount(order);
+    if (current + datas.length > MAX_SCREENSHOTS) {
+      return res.status(400).json({ error: 'too_many_screenshots' });
+    }
+    const screenshotError = validateScreenshotDatas(datas);
+    if (screenshotError) return res.status(400).json({ error: screenshotError });
+    await saveOrderScreenshots(order.id, datas, current);
     order.screenshot_path = 'db';
+    order.screenshot_count = current + datas.length;
     order.updated_at = new Date().toISOString();
     await store.saveOrder(order);
     await logActivity(req, 'order_screenshot', 'order', order.id, 'Transfer screenshot attached');
@@ -4211,26 +4291,19 @@ app.get('/api/manage/activity', authMiddleware, ownerMiddleware, async (req, res
 // (screenshots are stored there since 2026-11-19); falls back to the old
 // disk file for orders placed before that change. Never listed in any
 // customer response.
-app.get('/api/manage/orders/:id/screenshot', authMiddleware, orderStaffMiddleware, async (req, res, next) => {
+async function manageScreenshot(req, res, next) {
   try {
     const order = await store.getOrder(req.params.id);
-    if (!order || !order.screenshot_path) return res.status(404).json({ error: 'screenshot_not_found' });
-    const shot = await store.getScreenshot(order.id);
-    if (shot) {
-      const m = String(shot).match(/^data:(image\/[a-z]+);base64,(.+)$/);
-      if (m) {
-        res.setHeader('Content-Type', m[1]);
-        return res.send(Buffer.from(m[2], 'base64'));
-      }
+    const idx = screenshotIdxParam(req);
+    if (!order || idx < 0 || idx >= screenshotCount(order)) {
+      return res.status(404).json({ error: 'screenshot_not_found' });
     }
-    const file = path.join(store.uploadsDir, `${order.id}.jpg`);
-    if (fs.existsSync(file)) {
-      res.setHeader('Content-Type', 'image/jpeg');
-      return res.sendFile(file);
-    }
+    if (await sendOrderScreenshot(res, order, idx)) return;
     return res.status(404).json({ error: 'screenshot_not_found' });
   } catch (err) { return next(err); }
-});
+}
+app.get('/api/manage/orders/:id/screenshot', authMiddleware, orderStaffMiddleware, manageScreenshot);
+app.get('/api/manage/orders/:id/screenshot/:n', authMiddleware, orderStaffMiddleware, manageScreenshot);
 
 // Product photo served from the shop's own database (migrated from
 // WooCommerce, or uploaded by staff). Public, cacheable forever — the URL
