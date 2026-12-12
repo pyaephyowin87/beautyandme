@@ -308,6 +308,14 @@ function publicProduct(p, usageMap) {
     // fb125: same plain badge + tier promo line for Medicube (fb100 tier
     // discount is automatic in cart; no sale_price either).
     medicube_tier: isMedicube(p),
+    // fb135: promotion fields for the Messenger bot (n8n reads
+    // /api/products). The promo applies on website/app ONLY; the bot
+    // mentions it and quotes promo_price as the website/app price while
+    // Messenger orders stay at the regular price. promo_price null =
+    // no promo on this item right now; the frontend ignores these.
+    promo_price: null,
+    promo_label: '',
+    promo_ends_at: '',
     options: null,
   };
   // fb117: sale limit — the cap plus the discounted units still available,
@@ -322,6 +330,21 @@ function publicProduct(p, usageMap) {
     if (p.sale_limit_qty != null) {
       out.sale_limit_qty = p.sale_limit_qty;
       out.sale_remaining = usageMap ? saleLimitRemainingFor(p, usageMap) : null;
+    }
+  }
+  // fb135: fill the promo fields only for a Mega Sale eligible item.
+  // Eligibility reuses isMegaSaleLine (active window, official brand, not
+  // already on sale, not Medicube/Revlon bundle) so the bot can never
+  // promise a discount the cart would not give. Option products stay
+  // null (per-option promo is out of scope). A sale limit that is used
+  // up — or unknown because no usage map was passed — also stays null.
+  if ((!Array.isArray(p.options) || !p.options.length) && isMegaSaleLine(p, null, Date.now())) {
+    const limitOk = p.sale_limit_qty == null
+      || (usageMap != null && saleLimitRemainingFor(p, usageMap) > 0);
+    if (limitOk) {
+      out.promo_price = p.price - Math.round((p.price * MEGA_SALE_PCT) / 100);
+      out.promo_label = MEGA_SALE_LABEL;
+      out.promo_ends_at = new Date(MEGA_SALE_END_MS).toISOString();
     }
   }
   if (p.note) out.note = p.note;
@@ -503,6 +526,9 @@ function revlonBundleFor(items) {
 // the extra 12%, and VIP/coupon discounts never apply to a mega-sale
 // line (per-line exclusion, fb111 pattern).
 const MEGA_SALE_PCT = 12;
+// fb135: campaign label exposed to the Messenger bot via the products API.
+// A future mega-style campaign updates PCT, window, and LABEL together.
+const MEGA_SALE_LABEL = '12.12 Mega Sale (12% off)';
 const MEGA_SALE_START_MS = Date.UTC(2026, 11, 11, 13, 30, 0);
 const MEGA_SALE_END_MS = Date.UTC(2026, 11, 12, 17, 30, 0);
 function megaSaleActive(nowMs) {
