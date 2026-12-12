@@ -304,10 +304,17 @@ const I18N = {
     chat_error: 'တောင်းပန်ပါတယ်ရှင့် — အခု ဖြေလို့ မရသေးပါ။ Messenger မှာ မေးပေးပါနော်။',
     chat_messenger_btn: 'Messenger မှာ မေးမယ်',
     chat_too_long: 'စာ အရမ်းရှည်နေပါတယ် — တိုတိုလေး ရေးပေးပါနော်',
+    chat_guest_limit: 'ဒီနေ့အတွက် အခမဲ့ မေးခွန်းတွေ ကုန်သွားပါပြီရှင့် 💗 Log in ဝင်ရင် တစ်နေ့ကို ပိုမေးလို့ရပါတယ် — ခဏလေးပဲ ကြာပါတယ်။',
+    chat_member_limit: 'ဒီနေ့အတွက် မေးခွန်း အကန့်အသတ် ပြည့်သွားပါပြီရှင့် 💗 မနက်ဖြန် ထပ်မေးလို့ရပါတယ်။ အရေးကြီးရင် Messenger မှာ မေးပေးပါနော်။',
+    chat_login_required: 'AI ကို မေးဖို့ Log in အရင် ဝင်ပေးပါရှင့် 💗 Log in ဝင်ရင် တစ်နေ့ကို မေးခွန်း ပိုများများ မေးလို့ရပါတယ်။',
+    chat_login_btn: 'Log in ဝင်မယ်',
     ai_chat_title: 'AI Chat Assistant',
     ai_chat_hint: 'Website / App မှာ customer မေးတာတွေ AI က ဖြေပေးမယ်။ API key ကို Render Environment မှာ ANTHROPIC_API_KEY ဆိုပြီး ထည့်ရမယ် — key မရှိရင် chat ခလုတ် မပေါ်ပါ။',
     ai_chat_enabled: 'Chat ဖွင့်ထားမယ်',
-    ai_chat_daily_cap: 'တစ်နေ့ message အကန့်အသတ်',
+    ai_chat_daily_cap: 'တစ်နေ့ message အကန့်အသတ် (အားလုံးပေါင်း)',
+    ai_chat_guest_limit: 'Login မဝင်သူ တစ်ယောက် တစ်နေ့ မေးနိုင်တာ',
+    ai_chat_member_limit: 'Login ဝင်ထားသူ တစ်ယောက် တစ်နေ့ မေးနိုင်တာ',
+    ai_chat_login_only: 'Login ဝင်ထားမှပဲ မေးလို့ရအောင် လုပ်မယ်',
     ai_chat_used_today: 'ဒီနေ့ သုံးပြီးသား',
     ai_chat_key_ok: 'API key ချိတ်ပြီးပြီ ✓',
     ai_chat_key_missing: 'API key မချိတ်ရသေးပါ — Render မှာ ANTHROPIC_API_KEY ထည့်ပါ',
@@ -609,10 +616,17 @@ const I18N = {
     chat_error: 'Sorry — I cannot answer right now. Please ask us on Messenger.',
     chat_messenger_btn: 'Ask on Messenger',
     chat_too_long: 'That message is too long — please keep it shorter',
+    chat_guest_limit: "Today's free questions are used up 💗 Log in to ask more each day — it only takes a moment.",
+    chat_member_limit: "You've reached today's question limit 💗 Please ask again tomorrow, or message us on Messenger if it's urgent.",
+    chat_login_required: 'Please log in first to ask the AI 💗 Logged-in customers can ask more questions each day.',
+    chat_login_btn: 'Log in',
     ai_chat_title: 'AI Chat Assistant',
     ai_chat_hint: 'The AI answers customer questions on the website / app. Set the API key in Render Environment as ANTHROPIC_API_KEY — without a key the chat bubble stays hidden.',
     ai_chat_enabled: 'Chat enabled',
-    ai_chat_daily_cap: 'Daily message cap',
+    ai_chat_daily_cap: 'Daily message cap (everyone combined)',
+    ai_chat_guest_limit: 'Questions per day — guest (not logged in)',
+    ai_chat_member_limit: 'Questions per day — logged-in customer',
+    ai_chat_login_only: 'Only logged-in customers can ask',
     ai_chat_used_today: 'Used today',
     ai_chat_key_ok: 'API key connected ✓',
     ai_chat_key_missing: 'API key not set yet — add ANTHROPIC_API_KEY in Render',
@@ -661,7 +675,7 @@ const state = {
   manageTab: 'dashboard',
   manageLoaded: {},
   currentView: 'home', // fb129: chat bubble hides on checkout/manage
-  chatAvailable: false, chatOpen: false, chatBusy: false, chatMessages: [],
+  chatAvailable: false, chatLoginOnly: false, chatOpen: false, chatBusy: false, chatMessages: [],
 };
 const PAGE = 24;
 // fb128: payment screenshots per order (split transfers). Pyae set the
@@ -6344,6 +6358,7 @@ async function loadChatStatus() {
   try {
     const data = await api('/chat/status', { retryAttempts: 1 });
     state.chatAvailable = Boolean(data && data.available);
+    state.chatLoginOnly = Boolean(data && data.login_only);
   } catch (e) { state.chatAvailable = false; }
   updateChatVisibility();
 }
@@ -6399,12 +6414,22 @@ function chatCardHtml(p) {
     esc(p.in_stock ? t('in_stock') : t('out_stock')) + '</div></div>' +
     '<button type="button" class="chat-card-btn" data-chat-product="' + esc(p.id) + '">' + esc(t('chat_view')) + '</button></div>';
 }
+function chatLoginBlocked() {
+  return state.chatLoginOnly && !state.user;
+}
 function renderChatMessages() {
   const box = $('#chatMessages');
   if (!box) return;
+  const input = $('#chatInput');
+  const sendBtn = $('#chatSend');
+  if (input) input.disabled = chatLoginBlocked();
+  if (sendBtn) sendBtn.disabled = chatLoginBlocked();
   let html = '<div class="chat-msg chat-msg-bot">' + chatTextHtml(t('chat_greeting')) + '</div>';
   const hasUser = state.chatMessages.some((m) => m.role === 'user');
-  if (!hasUser) {
+  if (chatLoginBlocked()) {
+    html += '<div class="chat-msg chat-msg-bot">' + chatTextHtml(t('chat_login_required')) +
+      '<br><button type="button" class="chat-login-btn" data-chat-login="1">' + esc(t('chat_login_btn')) + '</button></div>';
+  } else if (!hasUser) {
     html += '<div class="chat-chips">' +
       '<button type="button" class="chat-chip" data-chat-chip="chat_chip_find_msg">' + esc(t('chat_chip_find')) + '</button>' +
       '<button type="button" class="chat-chip" data-chat-chip="chat_chip_delivery_msg">' + esc(t('chat_chip_delivery')) + '</button>' +
@@ -6416,6 +6441,7 @@ function renderChatMessages() {
     } else {
       html += '<div class="chat-msg chat-msg-bot">' + chatTextHtml(m.content) +
         (m.messenger ? '<br><button type="button" class="chat-msgr-btn" data-chat-messenger="1">' + esc(t('chat_messenger_btn')) + '</button>' : '') +
+        (m.login ? '<br><button type="button" class="chat-login-btn" data-chat-login="1">' + esc(t('chat_login_btn')) + '</button>' : '') +
         '</div>';
       if (m.products && m.products.length) {
         html += m.products.map(chatCardHtml).join('');
@@ -6432,6 +6458,7 @@ function renderChatMessages() {
     openProduct(b.dataset.chatProduct);
   }));
   $$('[data-chat-messenger]', box).forEach((b) => b.addEventListener('click', (ev) => openMessenger(ev)));
+  $$('[data-chat-login]', box).forEach((b) => b.addEventListener('click', () => { closeChat(); openAuth(); }));
   scrollChatToBottom(box);
 }
 // fb130: keep the newest message/cards in view. Card images load
@@ -6473,6 +6500,13 @@ async function sendChat(text) {
   } catch (e) {
     if (e && e.message === 'chat_message_too_long') {
       toast(t('chat_too_long'));
+    } else if (e && e.message === 'chat_guest_limit') {
+      state.chatMessages.push({ role: 'assistant', content: t('chat_guest_limit'), login: true });
+    } else if (e && e.message === 'chat_member_limit') {
+      state.chatMessages.push({ role: 'assistant', content: t('chat_member_limit'), messenger: true });
+    } else if (e && e.message === 'chat_login_required') {
+      state.chatLoginOnly = true;
+      state.chatMessages.push({ role: 'assistant', content: t('chat_login_required'), login: true });
     } else {
       state.chatMessages.push({ role: 'assistant', content: t('chat_error'), messenger: true });
       if (e && (e.message === 'chat_not_configured' || e.message === 'chat_disabled' || e.message === 'chat_daily_cap')) {
@@ -6509,23 +6543,38 @@ async function renderManageAiChat(body) {
     '<p class="meta-line" id="acKeyStatus"></p>' +
     '<div class="field"><label><input id="acEnabled" type="checkbox"> ' + esc(t('ai_chat_enabled')) + '</label></div>' +
     '<div class="field"><label>' + esc(t('ai_chat_daily_cap')) + '</label><input id="acCap" type="number" min="1" max="100000" step="1" inputmode="numeric"></div>' +
+    '<div class="field"><label>' + esc(t('ai_chat_guest_limit')) + '</label><input id="acGuestLimit" type="number" min="1" max="100000" step="1" inputmode="numeric"></div>' +
+    '<div class="field"><label>' + esc(t('ai_chat_member_limit')) + '</label><input id="acMemberLimit" type="number" min="1" max="100000" step="1" inputmode="numeric"></div>' +
+    '<div class="field"><label><input id="acLoginOnly" type="checkbox"> ' + esc(t('ai_chat_login_only')) + '</label></div>' +
     '<p class="meta-line" id="acUsed"></p>' +
     '<button class="btn btn-primary btn-block" type="button" id="acSave">' + esc(t('save')) + '</button></div>';
   const paint = (data) => {
     $('#acEnabled').checked = Boolean(data.enabled);
     $('#acCap').value = data.daily_cap;
+    $('#acGuestLimit').value = data.guest_daily_limit != null ? data.guest_daily_limit : 10;
+    $('#acMemberLimit').value = data.member_daily_limit != null ? data.member_daily_limit : 50;
+    $('#acLoginOnly').checked = Boolean(data.login_only);
     $('#acUsed').textContent = t('ai_chat_used_today') + ': ' + (data.used_today || 0) + ' / ' + data.daily_cap;
     $('#acKeyStatus').textContent = data.key_configured ? t('ai_chat_key_ok') : t('ai_chat_key_missing');
   };
   try { paint(await api('/manage/ai-chat')); } catch (e) { /* leave defaults */ }
   $('#acSave').addEventListener('click', async () => {
     const cap = parseInt($('#acCap').value, 10);
-    if (!Number.isInteger(cap) || cap < 1 || cap > 100000) { toast(t('ai_chat_invalid_cap')); return; }
+    const guestLimit = parseInt($('#acGuestLimit').value, 10);
+    const memberLimit = parseInt($('#acMemberLimit').value, 10);
+    const validLimit = (n) => Number.isInteger(n) && n >= 1 && n <= 100000;
+    if (!validLimit(cap) || !validLimit(guestLimit) || !validLimit(memberLimit)) { toast(t('ai_chat_invalid_cap')); return; }
     try {
       const data = await api('/manage/ai-chat', {
         method: 'PUT',
         idempotent: true,
-        body: JSON.stringify({ enabled: $('#acEnabled').checked, daily_cap: cap }),
+        body: JSON.stringify({
+          enabled: $('#acEnabled').checked,
+          daily_cap: cap,
+          guest_daily_limit: guestLimit,
+          member_daily_limit: memberLimit,
+          login_only: $('#acLoginOnly').checked,
+        }),
       });
       paint(data);
       toast(t('saved'));

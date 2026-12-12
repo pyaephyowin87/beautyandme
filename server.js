@@ -3593,8 +3593,13 @@ app.get('/api/shop-info', async (_req, res, next) => {
 // Without the key the feature is fully inert: /api/chat answers
 // chat_not_configured and the client hides the bubble. The owner can
 // switch it off and cap messages per day in Manage → AI Chat (settings
-// key 'ai_chat'); the daily counter is metrics only (settings key
+// key 'ai_chat'); the daily counters are metrics only (settings key
 // 'ai_chat_usage') — conversation contents are never stored.
+// fb131: per-person daily limits so freeloaders cannot burn credit —
+// guests (per hashed IP) default 10/day, logged-in customers (per
+// account phone) default 50/day, both editable in Manage → AI Chat,
+// plus an owner "login-only" toggle (default off). The global daily
+// cap and the per-IP burst limit stay as backstops.
 // Catalog grounding: the server searches the live catalog from the
 // customer's message and injects only the relevant products (price /
 // sale price / in-stock-or-sold-out — NEVER a stock quantity). The
@@ -3615,12 +3620,18 @@ function chatModel() {
 function chatKeyConfigured() {
   return Boolean(String(process.env.ANTHROPIC_API_KEY || '').trim());
 }
+function aiChatLimit(value, fallback) {
+  const n = parseInt(value, 10);
+  return Number.isInteger(n) && n >= 1 && n <= 100000 ? n : fallback;
+}
 async function getAiChatSettings() {
   const saved = (await store.getSetting('ai_chat')) || {};
-  const cap = parseInt(saved.daily_cap, 10);
   return {
     enabled: saved.enabled !== false,
-    daily_cap: Number.isInteger(cap) && cap >= 1 ? cap : 500,
+    daily_cap: aiChatLimit(saved.daily_cap, 500),
+    guest_daily_limit: aiChatLimit(saved.guest_daily_limit, 10),
+    member_daily_limit: aiChatLimit(saved.member_daily_limit, 50),
+    login_only: saved.login_only === true,
   };
 }
 function yangonDateStr(nowMs) {
@@ -3632,18 +3643,44 @@ async function aiChatUsedToday() {
   const usage = (await store.getSetting('ai_chat_usage')) || {};
   return usage.date === yangonDateStr() ? (parseInt(usage.count, 10) || 0) : 0;
 }
-// One in-process lock so concurrent chats cannot both slip past the cap
+// Guest identity for the daily limit: hashed IP (trust proxy is on, so
+// req.ip is the real client behind Render). Hashed so the usage record
+// holds counters only, never a raw address; the whole record resets
+// each Yangon day. Members are counted by account phone.
+function chatGuestKey(ip) {
+  return crypto.createHash('sha256').update('chat-guest:' + String(ip || 'unknown')).digest('hex').slice(0, 24);
+}
+// One in-process lock so concurrent chats cannot both slip past a cap
 // (single Render instance; same belt-and-braces idea as the voucher
-// counter). Resolves true when the message may proceed (and counts it).
+// counter). Checks the global daily cap first (it always wins), then
+// the caller's own guest/member limit; counts the message only when
+// it may proceed. Resolves { ok, reason, used, limit }.
 let aiChatLock = Promise.resolve();
-function aiChatConsume(dailyCap) {
+function aiChatConsume(settings, identity) {
   const run = aiChatLock.then(async () => {
     const today = yangonDateStr();
-    const usage = (await store.getSetting('ai_chat_usage')) || {};
-    const count = usage.date === today ? (parseInt(usage.count, 10) || 0) : 0;
-    if (count >= dailyCap) return false;
-    await store.setSetting('ai_chat_usage', { date: today, count: count + 1 });
-    return true;
+    const saved = (await store.getSetting('ai_chat_usage')) || {};
+    const usage = saved.date === today
+      ? {
+          date: today,
+          count: parseInt(saved.count, 10) || 0,
+          guests: (saved.guests && typeof saved.guests === 'object') ? saved.guests : {},
+          members: (saved.members && typeof saved.members === 'object') ? saved.members : {},
+        }
+      : { date: today, count: 0, guests: {}, members: {} };
+    if (usage.count >= settings.daily_cap) {
+      return { ok: false, reason: 'chat_daily_cap', used: usage.count, limit: settings.daily_cap };
+    }
+    const bucket = identity.member ? usage.members : usage.guests;
+    const limit = identity.member ? settings.member_daily_limit : settings.guest_daily_limit;
+    const used = parseInt(bucket[identity.key], 10) || 0;
+    if (used >= limit) {
+      return { ok: false, reason: identity.member ? 'chat_member_limit' : 'chat_guest_limit', used, limit };
+    }
+    bucket[identity.key] = used + 1;
+    usage.count += 1;
+    await store.setSetting('ai_chat_usage', usage);
+    return { ok: true, reason: null, used: used + 1, limit };
   });
   aiChatLock = run.catch(() => {});
   return run;
@@ -3885,15 +3922,20 @@ async function aiChatAvailability() {
 app.get('/api/chat/status', async (_req, res, next) => {
   try {
     const a = await aiChatAvailability();
-    return res.json({ available: a.available });
+    const settings = await getAiChatSettings();
+    return res.json({ available: a.available, login_only: settings.login_only });
   } catch (err) { return next(err); }
 });
 
-app.post('/api/chat', async (req, res, next) => {
+app.post('/api/chat', optionalAuth, async (req, res, next) => {
   try {
     if (!chatKeyConfigured()) return res.status(503).json({ error: 'chat_not_configured' });
     const settings = await getAiChatSettings();
     if (!settings.enabled) return res.status(503).json({ error: 'chat_disabled' });
+    const member = Boolean(req.user && req.user.phone);
+    if (settings.login_only && !member) {
+      return res.status(403).json({ error: 'chat_login_required' });
+    }
 
     const raw = req.body && req.body.messages;
     if (!Array.isArray(raw) || !raw.length) return res.status(400).json({ error: 'chat_invalid' });
@@ -3921,8 +3963,12 @@ app.post('/api/chat', async (req, res, next) => {
     if (chatRateLimited(req.ip || 'unknown')) {
       return res.status(429).json({ error: 'chat_rate_limited' });
     }
-    if (!(await aiChatConsume(settings.daily_cap))) {
-      return res.status(429).json({ error: 'chat_daily_cap' });
+    const identity = member
+      ? { member: true, key: normalizePhone(req.user.phone) }
+      : { member: false, key: chatGuestKey(req.ip) };
+    const consumed = await aiChatConsume(settings, identity);
+    if (!consumed.ok) {
+      return res.status(429).json({ error: consumed.reason, limit: consumed.limit });
     }
 
     const lastUser = cleaned[cleaned.length - 1].content;
@@ -3938,6 +3984,7 @@ app.post('/api/chat', async (req, res, next) => {
     return res.json({
       reply: reply || '…',
       products: parsed.ids.map((id) => chatCard(allowed.get(id))),
+      remaining_today: Math.max(0, consumed.limit - consumed.used),
     });
   } catch (err) { return next(err); }
 });
@@ -3951,6 +3998,9 @@ app.get('/api/manage/ai-chat', authMiddleware, ownerMiddleware, async (_req, res
     return res.json({
       enabled: settings.enabled,
       daily_cap: settings.daily_cap,
+      guest_daily_limit: settings.guest_daily_limit,
+      member_daily_limit: settings.member_daily_limit,
+      login_only: settings.login_only,
       used_today: await aiChatUsedToday(),
       key_configured: chatKeyConfigured(),
       model: chatModel(),
@@ -3961,13 +4011,24 @@ app.put('/api/manage/ai-chat', authMiddleware, ownerMiddleware, async (req, res,
   try {
     const body = req.body || {};
     const cap = parseInt(body.daily_cap, 10);
-    if (typeof body.enabled !== 'boolean' || !Number.isInteger(cap) || cap < 1 || cap > 100000) {
+    const guestLimit = parseInt(body.guest_daily_limit, 10);
+    const memberLimit = parseInt(body.member_daily_limit, 10);
+    const validLimit = (n) => Number.isInteger(n) && n >= 1 && n <= 100000;
+    if (typeof body.enabled !== 'boolean' || !validLimit(cap)
+        || !validLimit(guestLimit) || !validLimit(memberLimit)
+        || typeof body.login_only !== 'boolean') {
       return res.status(400).json({ error: 'invalid_ai_chat_settings' });
     }
-    const settings = { enabled: body.enabled, daily_cap: cap };
+    const settings = {
+      enabled: body.enabled,
+      daily_cap: cap,
+      guest_daily_limit: guestLimit,
+      member_daily_limit: memberLimit,
+      login_only: body.login_only,
+    };
     await store.setSetting('ai_chat', settings);
     await logActivity(req, 'ai_chat_update', 'settings', 'ai_chat',
-      `chat ${settings.enabled ? 'on' : 'off'} · cap ${settings.daily_cap}/day`);
+      `chat ${settings.enabled ? 'on' : 'off'} · cap ${settings.daily_cap}/day · guest ${settings.guest_daily_limit}/day · member ${settings.member_daily_limit}/day · login-only ${settings.login_only ? 'on' : 'off'}`);
     return res.json({
       ...settings,
       used_today: await aiChatUsedToday(),
