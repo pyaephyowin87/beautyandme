@@ -1605,10 +1605,25 @@ function openMessenger(ev) {
     try { window.open(webUrl, '_blank', 'noopener'); } catch (e) {}
   }, 3500);
 }
-function onAppButton(kind) {
-  const url = appLinkUrl(kind);
-  if (url) window.open(url, '_blank', 'noopener');
-  else toast(t('coming_soon'));
+async function onAppButton(kind) {
+  let url = appLinkUrl(kind);
+  if (url) { window.open(url, '_blank', 'noopener'); return; }
+  // fb135: shopInfo is fetched async at load — a tap before it resolves
+  // (or after that fetch failed) toasted a false "coming soon" even
+  // though the link is set (Pyae 2026-12-12). Fetch on click first and
+  // only toast if the link is genuinely empty. The blank tab is opened
+  // synchronously inside the tap so popup blockers don't eat the open
+  // that happens after the await.
+  const win = window.open('', '_blank');
+  await loadShopInfo();
+  url = appLinkUrl(kind);
+  if (url) {
+    if (win) { win.opener = null; win.location.href = url; }
+    else window.open(url, '_blank', 'noopener');
+  } else {
+    if (win) win.close();
+    toast(t('coming_soon'));
+  }
 }
 
 /* ---------------- product types ---------------- */
