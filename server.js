@@ -1433,12 +1433,25 @@ app.post('/api/pos-sync/products/create', posSyncAuth, async (req, res, next) =>
 // order-level discount (coupon / VIP / promo tiers / check-in), so
 // subtotal − discount_total = total. Delivery fee stays separate —
 // never part of total (customer pays the courier).
+// fb136: Messenger bot orders (source 'messenger_<brand>', created by
+// POST /api/bot-orders) DO belong in this queue — they are not
+// admin-created, staff have not cut a voucher for them yet. Their
+// money differs in ONE way: the bot promised a grand total INCLUDING
+// delivery, so for bot orders subtotal − discount_total +
+// delivery_fee = total. product_total (= subtotal) is sent alongside
+// so the POS can cut a voucher matching the bot total either way.
 app.get('/api/pos-sync/orders', posSyncAuth, async (req, res, next) => {
   try {
     const sinceRaw = req.query && req.query.since;
     const sinceMs = sinceRaw ? Date.parse(String(sinceRaw)) : NaN;
-    const [allOrders, products] = await Promise.all([store.listOrders(), store.listProducts()]);
+    const [allOrders, products, users] = await Promise.all([store.listOrders(), store.listProducts(), store.listUsers()]);
     const byId = new Map(products.map((p) => [p.id, p]));
+    // fb136: VIP badge for the POS queue — the website owns VIP
+    // status, the POS does not know it yet. Resolve the order's
+    // customer by user_id, falling back to the phone (identity key)
+    // for guest checkouts. Website and Messenger bot orders alike.
+    const userById = new Map((users || []).map((u) => [u.id, u]));
+    const userByPhone = new Map((users || []).map((u) => [normalizePhone(u.phone), u]));
     const pending = (allOrders || [])
       .filter((o) => o && o.status === 'pending' && !o.created_by_admin)
       .filter((o) => Number.isNaN(sinceMs) || Date.parse(o.created_at || '') > sinceMs)
@@ -1469,6 +1482,8 @@ app.get('/api/pos-sync/orders', posSyncAuth, async (req, res, next) => {
       const discountTotal = ['discount', 'vip_discount', 'promo_discount', 'revlon_discount', 'mega_sale_discount', 'checkin_discount']
         .reduce((sum, k) => sum + (Number(o[k]) || 0), 0);
       const pay = o.payment || {};
+      const vipUser = (o.user_id && userById.get(o.user_id))
+        || userByPhone.get(normalizePhone(o.customer && o.customer.phone)) || null;
       return {
         order_no: o.id,
         created_at: o.created_at || null,
@@ -1480,6 +1495,9 @@ app.get('/api/pos-sync/orders', posSyncAuth, async (req, res, next) => {
         },
         items,
         subtotal: Number(o.subtotal) || 0,
+        // fb136: product_total = subtotal, named for the POS voucher
+        // (bot orders: product_total + delivery_fee = total).
+        product_total: Number(o.subtotal) || 0,
         discount_total: discountTotal,
         total: Number(o.total) || 0,
         delivery_fee: Number(o.delivery_fee != null ? o.delivery_fee : (o.delivery && o.delivery.fee)) || 0,
@@ -1493,6 +1511,18 @@ app.get('/api/pos-sync/orders', posSyncAuth, async (req, res, next) => {
         payment_screenshot_urls: Array.from({ length: screenshotCount(o) }, (_, i) =>
           `${req.protocol}://${req.get('host')}/api/pos-sync/orders/${encodeURIComponent(o.id)}/screenshot/${i + 1}`),
         note: o.note || null,
+        // fb136: where the order came from + the Messenger bot's own
+        // voucher code (null for website orders), so the POS queue
+        // can label bot orders and staff can match the voucher the
+        // customer was given in Messenger.
+        source: o.source || 'website',
+        bot_voucher_code: o.bot_voucher_code || null,
+        // fb136: VIP badge data (website is the VIP source of truth).
+        customer_vip: {
+          is_vip: isVipActive(vipUser),
+          code: (vipUser && vipUser.vip_code) || null,
+          expires_at: (vipUser && vipUser.vip_until) || null,
+        },
       };
     });
     console.log(`[pos-sync] orders: ${orders.length} pending returned`);
@@ -1562,6 +1592,184 @@ app.post('/api/pos-sync/orders/status', posSyncAuth, async (req, res, next) => {
     notifyCustomerOfStatus(order, status).catch((e) => console.error('[notif] customer status notify failed', e && e.message));
     console.log(`[pos-sync] order ${order.id}: ${oldStatus} → ${status}`);
     return res.json({ ok: true, order_no: order.id, status: order.status, changed: true });
+  } catch (err) { return next(err); }
+});
+
+// ---------- fb136: Messenger bot order intake (DORMANT) ----------
+// January Part 2, built dormant 2026-12-12 (Pyae approved the
+// preview): the Messenger sale bot (n8n) will POST each confirmed bot
+// order here so it lands as a normal pending website order and the
+// POS pending queue above picks it up — staff Confirm in the POS
+// cuts the voucher and deducts stock, exactly like a website order.
+// DORMANT until January: BOT_ORDER_SECRET is unset on live (→ 503),
+// the n8n send node stays disconnected, and the POS sync switch
+// stays OFF. Switch-on = set BOT_ORDER_SECRET here + in n8n, connect
+// the node, POS switch ON. No code change needed then.
+//
+// Customer identity is the phone number (agreed design): an existing
+// customer (incl. VIP) is matched by phone and never renamed; an
+// unknown phone auto-creates a no-password customer the person can
+// later claim by signing up with the same phone (see register).
+// VIP discount is NEVER auto-applied here — the bot quoted a total
+// and that total is the promise; admin applies any VIP discount
+// manually at POS Confirm. Money: total INCLUDES delivery_fee (bot
+// grand total), unlike website orders where delivery stays outside
+// total. Idempotent by bot voucher_code: a re-post returns the
+// existing order, never a second one.
+function botOrderAuth(req, res, next) {
+  const secret = process.env.BOT_ORDER_SECRET;
+  if (!secret) return res.status(503).json({ ok: false, error: 'bot_orders_not_configured' });
+  const supplied = req.get('X-Bot-Order-Secret') || '';
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(secret);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ ok: false, error: 'unauthorized' });
+  }
+  return next();
+}
+
+app.post('/api/bot-orders', botOrderAuth, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const bad = (error) => res.status(400).json({ ok: false, error });
+    const voucherCode = clean(body.voucher_code, 64);
+    if (!voucherCode) return bad('missing_voucher_code');
+    const brand = clean(body.brand, 40);
+    if (!brand) return bad('missing_brand');
+    const customerName = clean(body.customer_name, 120);
+    if (!customerName) return bad('missing_customer_name');
+    const custPhone = normalizePhone(body.customer_phone);
+    if (!isValidMyanmarPhone(custPhone)) return bad('invalid_phone');
+    const township = clean(body.township, 120);
+    const address = clean(body.address, 500);
+    if (!address) return bad('missing_address');
+    const paymentMethod = clean(body.payment_method, 40) || 'cod';
+    if (!Array.isArray(body.items) || !body.items.length) return bad('items_required');
+    if (body.items.length > 50) return bad('too_many_items');
+    const items = [];
+    for (const it of body.items) {
+      const name = clean(it && it.name, 300);
+      const qty = Number(it && it.qty);
+      const price = Number(it && it.price);
+      if (!name) return bad('missing_item_name');
+      if (!Number.isInteger(qty) || qty < 1 || qty > 999) return bad('invalid_qty');
+      if (!Number.isFinite(price) || price < 0) return bad('invalid_price');
+      items.push({ name, qty, price: Math.round(price) });
+    }
+    const money = (v) => (v != null && Number.isFinite(Number(v)) && Number(v) >= 0
+      ? Math.round(Number(v)) : null);
+    const productTotal = money(body.product_total);
+    const deliveryFee = money(body.delivery_fee);
+    const grandTotal = money(body.grand_total);
+    if (productTotal == null || deliveryFee == null || grandTotal == null) return bad('invalid_totals');
+    const itemsSum = items.reduce((sum, it) => sum + it.qty * it.price, 0);
+    if (itemsSum !== productTotal) return bad('items_total_mismatch');
+    if (productTotal + deliveryFee !== grandTotal) return bad('grand_total_mismatch');
+
+    // Idempotent by bot voucher code — an n8n retry after a timeout
+    // must never double-enter the sale.
+    const existing = (await store.listOrders()).find((o) => o && o.bot_voucher_code === voucherCode);
+    if (existing) {
+      return res.json({ ok: true, order_id: existing.id, order_no: existing.id, duplicate: true });
+    }
+
+    // Customer by phone identity: match, never rename; auto-create a
+    // no-password customer for an unknown phone (unusable random
+    // password, never returned — claimed later via signup, see
+    // register). Address is filled only when empty.
+    const fullAddress = township && !address.includes(township) ? `${address}, ${township}` : address;
+    let customerUser = await store.getUserByPhone(custPhone);
+    let newCustomer = false;
+    if (!customerUser) {
+      customerUser = {
+        id: crypto.randomBytes(8).toString('hex'),
+        name: customerName,
+        phone: custPhone,
+        email: null,
+        password_hash: hashPassword(crypto.randomBytes(24).toString('hex')),
+        password_set: false,
+        created_via: 'messenger_bot',
+        is_manager: custPhone === MANAGER_PHONE,
+        token: null,
+        token_expires_at: null,
+        address: fullAddress,
+        created_at: new Date().toISOString(),
+      };
+      await store.saveUser(customerUser);
+      newCustomer = true;
+    } else if (!String(customerUser.address || '').trim() && fullAddress) {
+      customerUser.address = fullAddress;
+      await store.saveUser(customerUser);
+    }
+
+    const now = new Date();
+    const orderId = await nextVoucherNumber();
+    const source = `messenger_${brand.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+    const order = {
+      id: orderId,
+      source,
+      bot_voucher_code: voucherCode,
+      bot_brand: brand,
+      items: items.map((it) => ({
+        product_id: null,
+        product_name: it.name,
+        option_label: null,
+        qty: it.qty,
+        unit_price: it.price,
+        full_unit_price: it.price,
+        discounted_qty: 0,
+        discount_source: null,
+        line_total: it.qty * it.price,
+      })),
+      subtotal: productTotal,
+      discount: 0,
+      vip_discount: 0,
+      vip_pct: 0,
+      vip_birthday_bonus: 0,
+      vip_birthday_month: null,
+      promo_discount: 0,
+      promo_pct: 0,
+      promo_qty: 0,
+      revlon_discount: 0,
+      revlon_qty: 0,
+      mega_sale_discount: 0,
+      mega_sale_pct: 0,
+      mega_sale_qty: 0,
+      // Bot grand total INCLUDES delivery (the promise to the
+      // customer) — unlike website orders. See fb136 note above.
+      total: grandTotal,
+      delivery_fee: deliveryFee,
+      delivery_note: `Messenger bot order — delivery ${deliveryFee} Ks included in total`,
+      status: 'pending',
+      created_at: now.toISOString(),
+      customer: { name: String(customerUser.name).trim(), phone: custPhone, address: fullAddress },
+      township: township || null,
+      delivery: { method: 'messenger', fee: deliveryFee, note: township || '' },
+      payment: { method: paymentMethod, account: null, transfer_status: null },
+      coupon_code: null,
+      note: `Messenger bot order ${voucherCode} (${brand})`,
+      pos_voucher: null,
+      screenshot_path: null,
+      screenshot_count: 0,
+      user_id: customerUser.id,
+      user_phone: custPhone,
+      // Stock is NOT touched here: the POS deducts at Confirm, same
+      // as the January queue design. stock_adjusted stays false so
+      // cancel/status flows never try to return website stock.
+      stock_adjusted: false,
+      stock_returned: false,
+    };
+    await store.saveOrder(order);
+    await logActivity(req, 'bot_order_create', 'order', orderId,
+      `Messenger bot order ${voucherCode} (${brand}) for ${order.customer.name} (${custPhone}) — ${grandTotal} Ks${newCustomer ? ' (new customer)' : ''}`);
+    notifyOrderInbox(order)
+      .then(() => notifyStaffOfOrder(order))
+      .catch((e) => console.error('[notif] bot order notify failed', e && e.message));
+    console.log(`[bot-orders] ${voucherCode} → ${orderId} (${grandTotal} Ks)`);
+    return res.status(201).json({
+      ok: true, order_id: orderId, order_no: orderId, duplicate: false, new_customer: newCustomer,
+    });
   } catch (err) { return next(err); }
 });
 
@@ -1770,6 +1978,22 @@ app.post('/api/auth/register', async (req, res, next) => {
       if (clash) return res.status(400).json({ error: 'email_registered' });
     }
     const existing = await store.getUserByPhone(cleanPhone);
+    // fb136: a Messenger bot order auto-creates a no-password customer
+    // (password_set false). Signing up with the same phone claims that
+    // account — order history and any VIP carry over, no duplicate.
+    // The name must match the one given to the bot (same loose check
+    // as forgot-password), so knowing a phone number alone is not
+    // enough to take over someone's account.
+    if (existing && existing.password_set === false
+      && normalizeName(name) === normalizeName(existing.name)) {
+      existing.password_hash = hashPassword(String(password));
+      existing.password_set = true;
+      if (cleanEmail) existing.email = cleanEmail;
+      existing.token = newToken();
+      existing.token_expires_at = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      await store.saveUser(existing);
+      return res.json({ token: existing.token, user: await publicUser(existing) });
+    }
     if (existing) return res.status(400).json({ error: 'phone_registered' });
 
     const token = newToken();
