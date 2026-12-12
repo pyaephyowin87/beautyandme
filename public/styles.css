@@ -917,7 +917,12 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .chat-bubble:active{transform:scale(.96)}
 .chat-bubble[hidden],.chat-pill[hidden],.chat-panel[hidden]{display:none}
 .chat-pill{position:fixed;right:80px;bottom:calc(156px + env(safe-area-inset-bottom));background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 10px;font-size:12px;color:var(--ink);box-shadow:var(--shadow);z-index:30;max-width:60vw}
-.chat-panel{position:fixed;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));width:min(380px,calc(100vw - 24px));height:min(560px,calc(100dvh - 170px));background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 36px rgba(43,34,48,.25);z-index:45;display:flex;flex-direction:column;overflow:hidden}
+/* fb132: panel height falls back vh -> dvh; while the keyboard is open
+   JS adds .chat-kb and sets inline height/bottom from visualViewport so
+   the input row sits directly above the keyboard (iOS WKWebView does not
+   shrink dvh for the keyboard, so the panel used to slide behind it). */
+.chat-panel{position:fixed;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));width:min(380px,calc(100vw - 24px));height:min(560px,calc(100vh - 170px));height:min(560px,calc(100dvh - 170px));background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 36px rgba(43,34,48,.25);z-index:45;display:flex;flex-direction:column;overflow:hidden}
+.chat-panel.chat-kb{transition:height .18s ease,bottom .18s ease}
 .chat-head{background:linear-gradient(90deg,var(--pink),var(--purple));color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px;flex-shrink:0}
 .chat-avatar{width:34px;height:34px;border-radius:50%;background:#fff;color:var(--purple);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex-shrink:0}
 .chat-head-text{flex:1;min-width:0}
@@ -944,6 +949,7 @@ main{max-width:1024px;margin:0 auto;padding:0 12px 24px}
 .chat-input-row input:disabled{background:var(--bg);color:var(--muted)}
 .chat-send:disabled{opacity:.45}
 .chat-input-row{border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;flex-shrink:0;background:#fff}
+/* font-size must stay >=16px: smaller makes iOS auto-zoom on focus (fb132) */
 .chat-input-row input{flex:1;min-width:0;border:1px solid var(--line);border-radius:999px;padding:9px 14px;font-size:16px;outline:none}
 .chat-input-row input:focus{border-color:var(--pink)}
 .chat-send{width:38px;height:38px;border-radius:50%;background:var(--pink);color:#fff;border:none;font-size:16px;display:flex;align-items:center;justify-content:center;flex-shrink:0}

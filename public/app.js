@@ -6387,8 +6387,42 @@ function openChat() {
 }
 function closeChat() {
   state.chatOpen = false;
-  $('#chatPanel').hidden = true;
+  const panel = $('#chatPanel');
+  panel.hidden = true;
+  panel.classList.remove('chat-kb');
+  panel.style.bottom = '';
+  panel.style.height = '';
   updateChatVisibility();
+}
+// fb132: fit the panel to the visual viewport while the keyboard is
+// open. iOS WKWebView keeps the layout viewport (and dvh) full height
+// behind the keyboard, so the fixed panel used to extend behind the
+// keyboard/accessory bar — input hidden, view looked zoomed until the
+// user scrolled. visualViewport reports the actually-visible area:
+// hiddenBelow = layout height below the visible bottom edge (the
+// keyboard). Park the panel just above it and shrink its height to
+// the visible area; clear the inline size when the keyboard closes
+// so the CSS position (above the bottom nav) takes over again.
+function fitChatPanel() {
+  const panel = $('#chatPanel');
+  if (!panel || panel.hidden) return;
+  const vv = window.visualViewport;
+  if (!vv) return; // older browsers: CSS dvh sizing only
+  const hiddenBelow = window.innerHeight - (vv.offsetTop + vv.height);
+  const inputFocused = document.activeElement === $('#chatInput');
+  // Keyboard open (iOS: hiddenBelow is the keyboard height; Android
+  // resizes the layout viewport instead, so hiddenBelow stays ~0 but
+  // the visible height shrinks while the input is focused).
+  if (hiddenBelow > 80 || (inputFocused && vv.width <= 700 && vv.height < window.innerHeight - 80)) {
+    panel.classList.add('chat-kb');
+    panel.style.bottom = Math.max(0, Math.round(hiddenBelow) + 8) + 'px';
+    panel.style.height = Math.max(240, Math.min(560, Math.round(vv.height) - 16)) + 'px';
+    scrollChatToBottom();
+  } else if (panel.classList.contains('chat-kb')) {
+    panel.classList.remove('chat-kb');
+    panel.style.bottom = '';
+    panel.style.height = '';
+  }
 }
 function paintChat() {
   $('#chatTitle').textContent = t('chat_title');
@@ -6531,9 +6565,22 @@ function wireChat() {
     sendChat(text);
   };
   $('#chatSend').addEventListener('click', submit);
-  $('#chatInput').addEventListener('keydown', (ev) => {
+  const input = $('#chatInput');
+  input.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); submit(); }
   });
+  // fb132: keyboard open/close resizes the visual viewport; refit the
+  // panel each time, and on focus scroll the newest message into view
+  // once the keyboard has finished animating.
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', fitChatPanel);
+    window.visualViewport.addEventListener('scroll', fitChatPanel);
+  }
+  input.addEventListener('focus', () => {
+    setTimeout(() => { fitChatPanel(); scrollChatToBottom(); }, 60);
+    setTimeout(() => { fitChatPanel(); scrollChatToBottom(); }, 350);
+  });
+  input.addEventListener('blur', () => { setTimeout(fitChatPanel, 60); });
 }
 
 /* ---------------- manage: AI chat (fb129, owner only) ---------------- */
