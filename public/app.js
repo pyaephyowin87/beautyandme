@@ -6432,7 +6432,19 @@ function renderChatMessages() {
     openProduct(b.dataset.chatProduct);
   }));
   $$('[data-chat-messenger]', box).forEach((b) => b.addEventListener('click', (ev) => openMessenger(ev)));
-  box.scrollTop = box.scrollHeight;
+  scrollChatToBottom(box);
+}
+// fb130: keep the newest message/cards in view. Card images load
+// after the first scroll and grow the box, so scroll again on the
+// next frame and whenever a card image finishes loading.
+function scrollChatToBottom(box) {
+  const el = box || $('#chatMessages');
+  if (!el) return;
+  el.scrollTop = el.scrollHeight;
+  requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+  $$('img', el).forEach((img) => {
+    if (!img.complete) img.addEventListener('load', () => { el.scrollTop = el.scrollHeight; }, { once: true });
+  });
 }
 async function sendChat(text) {
   const content = String(text || '').trim();

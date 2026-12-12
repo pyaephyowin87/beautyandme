@@ -3781,12 +3781,12 @@ function chatSystemPrompt(products) {
 
 LANGUAGE & TONE
 - Reply in the customer's language: Burmese if they write Burmese, English if they write English.
-- Sound like a warm, natural shop assistant, not a stiff instruction sheet. Keep answers short and helpful. End product mentions with an invitation to ask more, e.g. "စိတ်ဝင်စားရင် ရှင်းပြပေးမယ်ရှင့်" (in Burmese replies).
+- Sound like a warm, natural shop assistant, not a stiff instruction sheet. Keep replies SHORT — a few lines at most, about 3-5 short sentences (Burmese replies especially must stay brief). End product mentions with an invitation to ask more, e.g. "စိတ်ဝင်စားရင် ရှင်းပြပေးမယ်ရှင့်" (in Burmese replies).
 
 PRODUCTS — GROUNDING (most important)
 - Answer product, price and stock questions ONLY from the product list below. Never invent a product, price, discount or stock status. If the list has nothing suitable, say so honestly and offer to help search or suggest contacting the shop on Messenger.
 - Stock is only "in stock" (Stock ရှိပါတယ်) or "sold out" (ကုန်ပြီ). NEVER state or guess a stock quantity.
-- When you recommend products, end your reply with one final line exactly like: PRODUCTS: id-one, id-two — using only ids from the list below, at most ${CHAT_MAX_CARDS}. If you recommend none, end with: PRODUCTS: none. This line is machine-read; do not explain it.
+- When you recommend products, name at most 3 products in your text, and ALWAYS end your reply with one final line exactly like: PRODUCTS: id-one, id-two — using only ids from the list below, at most 3. If you recommend none, still end with: PRODUCTS: none. Never skip this final line, and keep the text before it short enough that the line always fits. This line is machine-read; do not explain it.
 - You cannot place orders or reserve stock. Ordering is via the website checkout or Messenger.
 
 SHOP INFO
@@ -3820,6 +3820,21 @@ function parseChatReply(text, allowedIds) {
   }).replace(/\n{3,}/g, '\n\n').trim();
   return { reply: cleaned, ids: ids.slice(0, CHAT_MAX_CARDS) };
 }
+// fb130 safety net: when the model hit max_tokens the reply can end
+// mid-sentence (Burmese tokenizes heavily) and the PRODUCTS marker may
+// be cut off. Never show a half-sentence: drop a partial marker line,
+// then cut back to the last complete sentence. Cards parsed from any
+// marker ids that did arrive still render.
+function trimTruncatedChatReply(reply) {
+  let text = String(reply || '').replace(/\n?\s*PRODUCTS?:?[^\n]*$/i, '').trim();
+  if (!text || /[။.!?…]$/.test(text)) return text;
+  const cut = Math.max(
+    text.lastIndexOf('။'), text.lastIndexOf('.'), text.lastIndexOf('!'),
+    text.lastIndexOf('?'), text.lastIndexOf('…'), text.lastIndexOf('\n'),
+  );
+  if (cut > 0) text = text.slice(0, cut + 1).trim();
+  return text;
+}
 async function callAnthropicChat(system, messages) {
   const base = String(process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
   const ctrl = new AbortController();
@@ -3835,7 +3850,9 @@ async function callAnthropicChat(system, messages) {
       },
       body: JSON.stringify({
         model: chatModel(),
-        max_tokens: 700,
+        // fb130: 700 truncated Burmese replies mid-sentence (and ate
+        // the PRODUCTS marker, so no cards). 1500 + short-reply prompt.
+        max_tokens: 1500,
         system,
         messages,
       }),
@@ -3849,7 +3866,7 @@ async function callAnthropicChat(system, messages) {
     const text = data && Array.isArray(data.content)
       ? data.content.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n')
       : '';
-    return text.trim() ? text : null;
+    return text.trim() ? { text, stopReason: data.stop_reason || null } : null;
   } catch (e) {
     console.error('[ai-chat] anthropic call failed', e && e.name);
     return null;
@@ -3910,14 +3927,17 @@ app.post('/api/chat', async (req, res, next) => {
 
     const lastUser = cleaned[cleaned.length - 1].content;
     const products = searchChatProducts(lastUser, await store.listProducts());
-    const text = await callAnthropicChat(chatSystemPrompt(products), cleaned);
-    if (!text) return res.status(502).json({ error: 'chat_unavailable' });
+    const result = await callAnthropicChat(chatSystemPrompt(products), cleaned);
+    if (!result) return res.status(502).json({ error: 'chat_unavailable' });
 
     const allowed = new Map(products.map((p) => [p.id, p]));
-    const { reply, ids } = parseChatReply(text, new Set(allowed.keys()));
+    const parsed = parseChatReply(result.text, new Set(allowed.keys()));
+    const reply = result.stopReason === 'max_tokens'
+      ? trimTruncatedChatReply(parsed.reply)
+      : parsed.reply;
     return res.json({
       reply: reply || '…',
-      products: ids.map((id) => chatCard(allowed.get(id))),
+      products: parsed.ids.map((id) => chatCard(allowed.get(id))),
     });
   } catch (err) { return next(err); }
 });
