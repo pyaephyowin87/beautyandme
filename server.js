@@ -3846,11 +3846,23 @@ function chatKnowledgeSlice(message, products) {
     seen.add(key);
     entries.push({ brand, name: entry.name, text: entry.text });
   };
-  // 1) entries for the grounded products themselves
+  // 1) entries for the grounded products themselves, in grounding
+  // relevance order, message-named products first — otherwise the
+  // entry cap fills with alphabetically-early products and the one
+  // the customer asked about (e.g. Poreless, entry 43) never lands.
+  const msgTokensEarly = new Set(msg.split(/[^a-z0-9]+/).filter((t) => t.length >= 4 && !CHAT_STOPWORDS.has(t)));
+  const entryById = new Map();
   for (const brand of productBrands) {
     for (const entry of CHAT_KNOWLEDGE[brand].entries) {
-      if (entry.id && productIds.has(entry.id)) pushEntry(brand, entry);
+      if (entry.id) entryById.set(entry.id, { brand, entry });
     }
+  }
+  const grounded = (products || []).filter((p) => entryById.has(p.id));
+  const namedFirst = grounded.filter((p) => String(p.name).toLowerCase().split(/[^a-z0-9]+/)
+    .some((t) => t.length >= 4 && msgTokensEarly.has(t)));
+  for (const p of [...namedFirst, ...grounded]) {
+    const hit = entryById.get(p.id);
+    pushEntry(hit.brand, hit.entry);
   }
   // 2) brand named in the message: entries whose name shares a
   // distinctive token with the message (e.g. "snail", "heartleaf")
